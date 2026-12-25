@@ -26,10 +26,20 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { isValidStellarAddress, listBySponsor } from '@/lib/api/carbon-impact';
+import { settleCarbonCredits } from '@/lib/stellar/carbon-credits-client';
+import {
+  getSettlementByKey,
+  recordSettlement,
+  enqueueSettlementRetry,
+} from '@/lib/db/settlements';
 
 export const runtime = 'nodejs';
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_test_placeholder');
+
+function deriveSettlementKey(paymentIntentId: string, sponsor: string): string {
+  return `carbon-credits:${sponsor}:${paymentIntentId}`;
+}
 
 interface Tree {
   species?: string;
@@ -66,16 +76,12 @@ function isValidLongitude(lon: number | null): lon is number {
   return lon !== null && !Number.isNaN(lon) && lon >= -180 && lon <= 180;
 }
 
-function haversineDistance(
-  lat1: number,
-  lon1: number,
-  lat2: number,
-  lon2: number): number {
+function haversineDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const dLat = toRad(lat2 - lat1);
   const dLon = toRad(lon2 - lon1);
   const a =
-    Math.sin(dLat / 2) **2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) **2;
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return EARTH_RADIUS_KM * c;
 }
@@ -118,7 +124,10 @@ export async function GET(
     const lat = latParam === null ? null : Number(latParam);
     const lon = lonParam === null ? null : Number(lonParam);
 
-    if ((latParam !== null || lonParam !== null) && (!isValidLatitude(lat) || !isValidLongitude(lon))) {
+    if (
+      (latParam !== null || lonParam !== null) &&
+      (!isValidLatitude(lat) || !isValidLongitude(lon))
+    ) {
       return NextResponse.json(
         { error: 'Invalid coordinates — lat must be in [-90, 90] and lon in [-180, 180]' },
         { status: 400 }
@@ -130,7 +139,9 @@ export async function GET(
     const allowedStatuses = new Set(['all', 'pending', 'planted', 'verified', 'failed']);
     if (rawStatus && !allowedStatuses.has(rawStatus.toLowerCase())) {
       return NextResponse.json(
-        { error: 'Invalid status filter — must be one of: All, Pending, Planted, Verified, Failed' },
+        {
+          error: 'Invalid status filter — must be one of: All, Pending, Planted, Verified, Failed',
+        },
         { status: 400 }
       );
     }
@@ -209,10 +220,7 @@ export async function POST(
     const sponsor = rawSponsor?.trim() || '';
 
     if (!sponsor || !isValidStellarAddress(sponsor)) {
-      return NextResponse.json(
-        { error: 'Invalid Stellar address' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'Invalid Stellar address' }, { status: 400 });
     }
 
     const body = await request.json();
@@ -226,10 +234,7 @@ export async function POST(
     }
 
     if (!paymentMethodId || typeof paymentMethodId !== 'string') {
-      return NextResponse.json(
-        { error: 'Invalid paymentMethodId' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'Invalid paymentMethodId' }, { status: 400 });
     }
 
     const xlmPriceUsd = await getXlmPriceInUsd();
@@ -247,20 +252,100 @@ export async function POST(
       },
     });
 
-    // TODO: After successful payment, settle the CarbonCredits contract
-    // with the XLM amount. This is a stub for the integration.
-    console.log(
-      `Payment ${paymentIntent.id} for sponsor ${sponsor} succeeded. ` +
-      `Would send ${xlmAmount.toFixed(7)} XLM to contract.`
-    );
+    const settlementKey = deriveSettlementKey(paymentIntent.id, sponsor);
 
-    return NextResponse.json({
-      success: true,
-      paymentIntentId: paymentIntent.id,
-      sponsor,
-      xlmAmount,
-      xlmPriceUsd,
-    }, { status: 201 });
+    // Idempotency: if this payment was already settled, return the recorded result.
+    const existing = await getSettlementByKey(settlementKey);
+    if (existing && existing.status === 'settled') {
+      return NextResponse.json(
+        {
+          success: true,
+          idempotent: true,
+          paymentIntentId: paymentIntent.id,
+          sponsor,
+          xlmAmount,
+          xlmPriceUsd,
+          settlementKey,
+          txHash: existing.txHash,
+          status: existing.status,
+        },
+        { status: 200 }
+      );
+    }
+
+    try {
+      const settlement = await settleCarbonCredits({
+        sponsor,
+        xlmAmount,
+        idempotencyKey: settlementKey,
+        paymentIntentId: paymentIntent.id,
+      });
+
+      await recordSettlement({
+        settlementKey,
+        sponsor,
+        paymentIntentId: paymentIntent.id,
+        xlmAmount,
+        txHash: settlement.txHash,
+        status: 'settled',
+      });
+
+      return NextResponse.json(
+        {
+          success: true,
+          paymentIntentId: paymentIntent.id,
+          sponsor,
+          xlmAmount,
+          xlmPriceUsd,
+          settlementKey,
+          txHash: settlement.txHash,
+          status: 'settled',
+        },
+        { status: 201 }
+      );
+    } catch (settlementError) {
+      const reason =
+        settlementError instanceof Error ? settlementError.message : 'Contract settlement failed';
+
+      console.error(
+        `[api/impact/:sponsor] settlement failed for payment ${paymentIntent.id} (sponsor ${sponsor}):`,
+        settlementError
+      );
+
+      // Compensating status: record the failure and queue a retry instead of
+      // reporting success to the caller.
+      await recordSettlement({
+        settlementKey,
+        sponsor,
+        paymentIntentId: paymentIntent.id,
+        xlmAmount,
+        txHash: null,
+        status: 'settlement_failed',
+        error: reason,
+      });
+
+      await enqueueSettlementRetry({
+        settlementKey,
+        sponsor,
+        paymentIntentId: paymentIntent.id,
+        xlmAmount,
+        error: reason,
+      });
+
+      return NextResponse.json(
+        {
+          success: false,
+          paymentIntentId: paymentIntent.id,
+          sponsor,
+          xlmAmount,
+          xlmPriceUsd,
+          settlementKey,
+          status: 'settlement_failed',
+          error: `Payment succeeded but on-chain settlement failed: ${reason}`,
+        },
+        { status: 502 }
+      );
+    }
   } catch (error) {
     console.error('[api/impact/:sponsor] payment error:', error);
     return NextResponse.json(

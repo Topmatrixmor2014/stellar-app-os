@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
-import { computeCollectiveBargainingTerms, getCooperative } from '@/lib/api/cooperatives';
+import {
+  computeCollectiveBargainingTerms,
+  getCooperative,
+  loadCooperativeStoreFromDatabase,
+} from '@/lib/api/cooperatives';
 import { cooperativeErrorResponse } from '@/lib/api/cooperatives-http';
 
 export const runtime = 'nodejs';
@@ -10,12 +14,10 @@ export const runtime = 'nodejs';
  * Full cooperative detail (members, pooled projects, bargaining rounds) plus
  * the current collective bargaining position.
  */
-export async function GET(
-  _request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
+    await loadCooperativeStoreFromDatabase();
     const cooperative = getCooperative(id);
     return NextResponse.json({
       success: true,

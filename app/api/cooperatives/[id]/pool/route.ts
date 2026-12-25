@@ -3,6 +3,9 @@ import {
   addPooledProject,
   computeCollectiveBargainingTerms,
   getCooperative,
+  loadCooperativeStoreFromDatabase,
+  persistCooperativeToDatabase,
+  recordCooperativePayout,
   removePooledProject,
 } from '@/lib/api/cooperatives';
 import {
@@ -10,21 +13,19 @@ import {
   invalidJsonResponse,
   readJsonBody,
 } from '@/lib/api/cooperatives-http';
-import type { AddPooledProjectInput } from '@/lib/types/cooperative';
+import type { AddPooledProjectInput, RecordCooperativePayoutInput } from '@/lib/types/cooperative';
 
 export const runtime = 'nodejs';
 
 /**
  * GET /api/cooperatives/:id/pool
  *
- * Returns the cooperative's pooled projects and the discount tier reached.
+ * Returns pooled projects, payout history and the current discount tier.
  */
-export async function GET(
-  _request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
+    await loadCooperativeStoreFromDatabase();
     const cooperative = getCooperative(id);
     return NextResponse.json({
       success: true,
@@ -33,6 +34,7 @@ export async function GET(
         (sum, item) => sum + item.quantityTons,
         0
       ),
+      payouts: cooperative.payouts,
       terms: computeCollectiveBargainingTerms(id),
     });
   } catch (error) {
@@ -43,18 +45,26 @@ export async function GET(
 /**
  * POST /api/cooperatives/:id/pool
  *
- * Contributes a marketplace project (or part of it) to the shared pool.
+ * Adds a marketplace project or records a confirmed incoming pool payout.
  */
-export async function POST(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const body = await readJsonBody<AddPooledProjectInput>(request);
+    await loadCooperativeStoreFromDatabase();
+    const body = await readJsonBody<
+      | (AddPooledProjectInput & { action?: undefined })
+      | ({ action: 'record_payout' } & RecordCooperativePayoutInput)
+    >(request);
     if (!body) return invalidJsonResponse();
 
-    const pooled = addPooledProject(id, body);
+    if (body.action === 'record_payout') {
+      const payout = recordCooperativePayout(id, body);
+      await persistCooperativeToDatabase(id);
+      return NextResponse.json({ success: true, payout }, { status: 201 });
+    }
+
+    const pooled = await addPooledProject(id, body);
+    await persistCooperativeToDatabase(id);
     return NextResponse.json(
       {
         success: true,
@@ -74,12 +84,10 @@ export async function POST(
  * Withdraws a pooled contribution. Only the contributor or a cooperative
  * admin may remove a pooled project.
  */
-export async function DELETE(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
+    await loadCooperativeStoreFromDatabase();
     const { searchParams } = new URL(request.url);
     const pooledProjectId = searchParams.get('pooledProjectId');
     const requesterId = searchParams.get('requesterId') ?? undefined;
@@ -92,6 +100,7 @@ export async function DELETE(
     }
 
     const cooperative = removePooledProject(id, pooledProjectId, requesterId);
+    await persistCooperativeToDatabase(id);
     return NextResponse.json({
       success: true,
       cooperative,

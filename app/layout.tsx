@@ -1,3 +1,4 @@
+import { SponsorBadgeNotifier } from '@/components/molecules/SponsorBadges/SponsorBadgeNotifier';
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
@@ -7,10 +8,13 @@ import { QueryProvider } from '@/components/providers/QueryProvider';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { WalletProvider } from '@/contexts/WalletContext';
 import { NotificationProvider } from '@/contexts/NotificationContext';
+import { DeforestationAlertNotifier } from '@/components/organisms/NotificationCenter/DeforestationAlertNotifier';
 import { TimeZoneProvider } from '@/contexts/TimeZoneContext';
 import { I18nProvider } from '@/components/providers/I18nProvider';
+import { LanguageProvider } from '@/contexts/LanguageContext';
 import { ThemeInitScript } from '@/components/providers/ThemeInitScript';
 import { SkipLink } from '@/components/ui/SkipLink';
+import { GlobalSearch } from '@/components/organisms/GlobalSearch/GlobalSearch';
 import {
   NotificationCenterDrawer,
   ToastContainer,
@@ -112,26 +116,31 @@ export default function RootLayout({
       <body
         className={`${inter.variable} font-sans antialiased min-h-screen min-h-[100dvh] flex flex-col`}
       >
-        <I18nProvider>
-          <TimeZoneProvider>
-            <WalletProvider>
-              <ToastProvider>
-                <QueryProvider>
-                  <NotificationProvider>
-                    <SkipLink />
-                    <Header />
-                    <main id="main-content" className="flex-1 w-full">
-                      {children}
-                    </main>
-                    <Footer />
-                    <NotificationCenterDrawer />
-                    <ToastContainer />
-                  </NotificationProvider>
-                </QueryProvider>
-              </ToastProvider>
-            </WalletProvider>
-          </TimeZoneProvider>
-        </I18nProvider>
+        <LanguageProvider>
+          <I18nProvider>
+            <TimeZoneProvider>
+              <WalletProvider>
+                <ToastProvider>
+                  <QueryProvider>
+                    <NotificationProvider>
+                      <SkipLink />
+                      <Header />
+                      <GlobalSearch />
+                      <main id="main-content" className="flex-1 w-full">
+                        {children}
+                      </main>
+                      <Footer />
+                      <NotificationCenterDrawer />
+                      <ToastContainer />
+                      <SponsorBadgeNotifier />
+                      <DeforestationAlertNotifier />
+                    </NotificationProvider>
+                  </QueryProvider>
+                </ToastProvider>
+              </WalletProvider>
+            </TimeZoneProvider>
+          </I18nProvider>
+        </LanguageProvider>
       </body>
     </html>
   );

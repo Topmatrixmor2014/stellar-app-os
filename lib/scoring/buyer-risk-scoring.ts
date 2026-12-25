@@ -36,8 +36,8 @@ import type {
  */
 export const RISK_SCORE_WEIGHTS = Object.freeze({
   verifierReputation: 0.25,
-  methodologyStrength: 0.20,
-  regionalStability: 0.20,
+  methodologyStrength: 0.2,
+  regionalStability: 0.2,
   farmerTrackRecord: 0.35,
 } as const);
 
@@ -70,7 +70,7 @@ const REGIONAL_STABILITY_TIERS = Object.freeze({
   'Latin America': 75,
   'West Africa': 60,
   'Sub-Saharan Africa': 60,
-  'Other': 50,
+  Other: 50,
 } as const);
 
 type RegionKey = keyof typeof REGIONAL_STABILITY_TIERS;
@@ -81,13 +81,6 @@ type RegionKey = keyof typeof REGIONAL_STABILITY_TIERS;
 function clamp(value: number, min = 0, max = 100): number {
   if (!Number.isFinite(value)) return min;
   return Math.min(max, Math.max(min, value));
-}
-
-/**
- * Utility: round to 1 decimal place
- */
-function round1(value: number): number {
-  return Math.round(value * 10) / 10;
 }
 
 /**
@@ -232,10 +225,10 @@ export function calculateFarmerTrackRecordScore(farmer: FarmerProfileForScoring)
     ratingBonus = (farmer.averageRating / 5) * 15;
   }
 
-  // Review count bonus (0-15 points, capped at 5+ reviews)
+  // Review count bonus (0-15 points, capped at 5+ reviews → 15 points)
   let reviewBonus = 0;
   if (farmer.reviewCount && farmer.reviewCount > 0) {
-    reviewBonus = Math.min(15, farmer.reviewCount / 3); // 5 reviews → 15 points
+    reviewBonus = Math.min(15, (farmer.reviewCount / 5) * 15); // 5 reviews → full 15 points
   }
 
   score = score + ratingBonus + reviewBonus;

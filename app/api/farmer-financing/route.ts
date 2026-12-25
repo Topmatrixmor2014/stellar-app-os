@@ -11,11 +11,14 @@ function errorResponse(error: unknown): NextResponse {
       { status: error.status }
     );
   }
-  return NextResponse.json({ success: false, error: 'Unexpected financing error' }, { status: 500 });
+  return NextResponse.json(
+    { success: false, error: 'Unexpected financing error' },
+    { status: 500 }
+  );
 }
 
 /** GET /api/farmer-financing — list credit lines (filters: farmerId, status). */
-export async function GET(request: Request) {
+export function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const creditLines = listCreditLines({
     farmerId: searchParams.get('farmerId') ?? undefined,

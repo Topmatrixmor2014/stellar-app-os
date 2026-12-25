@@ -94,6 +94,7 @@ contracts/
 
 - [Planter Onboarding & Tree Verification Guide](docs/PLANTER_ONBOARDING_GUIDE.md) — Step-by-step field verification, photo rules, GPS accuracy thresholds, and milestone payout workflow.
 - [Carbon Offset Website Embed](docs/carbon-offset-embed.md) — White-label widget, API key setup, checkout, and Stripe webhook configuration.
+- [Backend Observability and Sponsorship Contracts](docs/backend-observability-and-batch-sponsorship.md) — Structured logs, OpenTelemetry trace propagation, batch sponsorship, and verifier lockup rewards.
 - [Interactive API Documentation](/api-docs) — Interactive developer API reference and OpenAPI live console.
 
 ---
@@ -153,6 +154,20 @@ Example:
 | Mangrove | 14 kg | 15 years |
 
 ---
+
+## Blockchain-Based Tree Ownership Records
+
+Every tree sponsorship and ownership transfer is recorded on the **Stellar** network for immutable, auditable provenance. Each tree profile links to the Stellar transaction that created or last transferred it, and the full ownership history is readable as a blockchain ledger.
+
+### Acceptance Criteria
+
+- **Transaction hash on tree profile** — each tree record stores the `transactionHash` of the Stellar transaction that minted or last transferred it, viewable on the tree profile page.
+- **Ownership history as a ledger** — the tree profile exposes a chronological ledger of ownership events (sponsorship, transfer, retirement), each with its Stellar transaction hash, ledger sequence, timestamp, and the from/to wallet addresses.
+- **On-chain sponsorship transfers** — transferring sponsorship of a tree from one user to another submits a Soroban contract invocation on Stellar; the resulting transaction hash is persisted to the tree profile and appended to the ownership ledger.
+
+### Data Model
+
+
 
 ## For Planters
 
@@ -4458,3 +4473,23 @@ Generates and returns a downloadable PDF certificate.
 
 
 <!-- Issue #1090 is a duplicate of an already-implemented feature request. -->
+
+## Offset Project Impact Metrics
+
+Track verified environmental and social outcomes across carbon offset projects:
+- **Emissions & Carbon:** Monitor actual emissions reduced and soil carbon sequestered.
+- **Ecosystem Restoration:** View measurable water quality improvements and biodiversity metrics.
+- **Community Impact:** Track local jobs created through project initiatives.
+## Searchable Species Database
+
+Explore detailed botanical profiles for all tree species available for sponsorship:
+- **Search & Filter:** Browse and filter species directly from tree profiles and species filters.
+- **Species Detail Pages:** View species photography alongside structured data cards for native range, growth rate, ecological role, and typical CO2 absorption.
+- **Verified Botanical Data:** Sourced from authoritative botanical databases.
+
+## Searchable Species Database
+
+Explore detailed botanical profiles for all tree species available for sponsorship:
+- **Search & Filter:** Browse and filter species directly from tree profiles and species filters.
+- **Species Detail Pages:** View species photography alongside structured data cards for native range, growth rate, ecological role, and typical CO2 absorption.
+- **Verified Botanical Data:** Sourced from authoritative botanical databases.

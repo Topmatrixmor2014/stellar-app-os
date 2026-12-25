@@ -21,5 +21,6 @@ export default async function CampaignPage({ params }: { params: Promise<{ slug:
   const { slug } = await params;
   const campaign = getCampaign(slug);
   if (!campaign) notFound();
+
   return <CampaignDetail initialCampaign={campaign} />;
 }

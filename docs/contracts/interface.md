@@ -4,6 +4,10 @@
 
 ## Interface conventions
 
+Custom error codes follow the workspace-wide allocation standard documented in
+[`error-code-standard.md`](error-code-standard.md) and implemented by
+`harvesta_errors::standard`.
+
 | Field | Meaning |
 |---|---|
 | Function | Soroban contract entry point exposed by `#[contractimpl]`. |
@@ -31,7 +35,7 @@
 | `kyc-attestation` | 14 | 6 | 0 |
 | `location-proof` | 8 | 4 | 0 |
 | `naira-payout` | 12 | 5 | 0 |
-| `nft-certificate` | 20 | 5 | 6 |
+| `nft-certificate` | 28 | 8 | 14 |
 | `nullifier-registry` | 9 | 5 | 0 |
 | `planter-blacklist` | 6 | 2 | 0 |
 | `planter-registry` | 13 | 3 | 0 |
@@ -289,6 +293,14 @@
 | `order_count` | `fn order_count(env: Env) -> u64` |
 | `set_royalty` | `fn set_royalty(env: Env, basis_points: u32)` |
 | `get_royalty` | `fn get_royalty(env: Env) -> u32` |
+| `set_treasury` | `fn set_treasury(env: Env, treasury: Address)` |
+| `get_treasury` | `fn get_treasury(env: Env) -> Option<Address>` |
+| `protocol_fee_bps` | `fn protocol_fee_bps(env: Env) -> u32` |
+| `quote_protocol_fee` | `fn quote_protocol_fee(env: Env, gross_amount: i128) -> i128` |
+| `quote_protocol_fee_with_royalty` | `fn quote_protocol_fee_with_royalty(env: Env, gross_amount: i128, royalty_bps: u32) -> i128` |
+| `get_accrued_fees` | `fn get_accrued_fees(env: Env, payment_token: Address) -> i128` |
+| `get_total_fees_siphoned` | `fn get_total_fees_siphoned(env: Env) -> i128` |
+| `siphon_protocol_fees` | `fn siphon_protocol_fees(env: Env, payment_token: Address) -> i128` |
 | `validate_order_trade` | `fn validate_order_trade(env: Env, seller: Address, buyer: Address)` |
 | `validate_order_matching` | `fn validate_order_matching(env: Env, buy_owner: Address, sell_owner: Address)` |
 | `extend_instance_ttl` | `fn extend_instance_ttl(env: Env, threshold: u32, extend_to: u32)` |
@@ -298,10 +310,6 @@
 | `get_twap` | `fn get_twap(env: Env, observation_count: u32) -> Option<i128>` |
 | `get_twap_config` | `fn get_twap_config(env: Env) -> Option<TwapConfig>` |
 | `get_total_observations` | `fn get_total_observations(env: Env) -> u64` |
-| `configure_treasury_reserve` | `fn configure_treasury_reserve( env: Env, fee_token: Address, usdc_reserve: Address, fee_bps: u32, )` |
-| `swap_fees_to_usdc` | `fn swap_fees_to_usdc(env: Env)` |
-| `get_treasury_reserve` | `fn get_treasury_reserve(env: Env) -> Option<TreasuryReserveConfig>` |
-| `get_accumulated_fees` | `fn get_accumulated_fees(env: Env) -> i128` |
 | `initialize` | `fn initialize(env: Env, price: i128, timestamp: u64)` |
 | `set_price` | `fn set_price(env: Env, price: i128, timestamp: u64)` |
 | `price` | `fn price(env: Env) -> i128` |
@@ -323,7 +331,6 @@
 | `Order` | `#[contracttype]` or public Rust type in `contracts/carbon-marketplace/src/lib.rs` |
 | `OrderSide` | `#[contracttype]` or public Rust type in `contracts/carbon-marketplace/src/lib.rs` |
 | `OrderStatus` | `#[contracttype]` or public Rust type in `contracts/carbon-marketplace/src/lib.rs` |
-| `TreasuryReserveConfig` | `#[contracttype]` or public Rust type in `contracts/carbon-marketplace/src/lib.rs` |
 | `TwapConfig` | `#[contracttype]` or public Rust type in `contracts/carbon-marketplace/src/lib.rs` |
 
 #### Event topics
@@ -333,12 +340,15 @@
 | `adm_cncl` | `env.events().publish` in `contracts/carbon-marketplace/src/lib.rs` |
 | `auct_cncl` | `env.events().publish` in `contracts/carbon-marketplace/src/lib.rs` |
 | `auct_crtd` | `env.events().publish` in `contracts/carbon-marketplace/src/lib.rs` |
+| `fee_accr` | `env.events().publish` in `contracts/carbon-marketplace/src/lib.rs` |
+| `fee_sip` | `env.events().publish` in `contracts/carbon-marketplace/src/lib.rs` |
 | `bid` | `env.events().publish` in `contracts/carbon-marketplace/src/lib.rs` |
 | `cancelled` | `env.events().publish` in `contracts/carbon-marketplace/src/lib.rs` |
 | `listed` | `env.events().publish` in `contracts/carbon-marketplace/src/lib.rs` |
 | `ord_cncl` | `env.events().publish` in `contracts/carbon-marketplace/src/lib.rs` |
 | `paused` | `env.events().publish` in `contracts/carbon-marketplace/src/lib.rs` |
 | `sold` | `env.events().publish` in `contracts/carbon-marketplace/src/lib.rs` |
+| `trsry_set` | `env.events().publish` in `contracts/carbon-marketplace/src/lib.rs` |
 | `unpaused` | `env.events().publish` in `contracts/carbon-marketplace/src/lib.rs` |
 
 ### `contract-utils`
@@ -470,6 +480,7 @@
 | `release_partial` | `fn release_partial( env: Env, approver: Address, milestone_id: Address, completion_pct: u32, )` |
 | `verify_milestone` | `fn verify_milestone(env: Env, farmer: Address, verification_hash: BytesN<32>)` |
 | `verify_survival` | `fn verify_survival( env: Env, farmer: Address, survival_verification_hash: BytesN<32>, survival_rate_percent: u32, )` |
+| `verify_maturity` | `fn verify_maturity(env: Env, farmer: Address, proof_hash: BytesN<32>)` |
 | `raise_dispute` | `fn raise_dispute(env: Env, farmer: Address, caller: Address)` |
 | `resolve_dispute` | `fn resolve_dispute(env: Env, farmer: Address, arbiter: Address, release_to_seller: bool)` |
 | `refund` | `fn refund(env: Env, farmer: Address)` |
@@ -506,6 +517,7 @@
 | `VerfAdded` | `env.events().publish` in `contracts/escrow-milestone/src/lib.rs` |
 | `m1release` | `env.events().publish` in `contracts/escrow-milestone/src/lib.rs` |
 | `m2release` | `env.events().publish` in `contracts/escrow-milestone/src/lib.rs` |
+| `maturity_release` | `env.events().publish` in `contracts/escrow-milestone/src/lib.rs` |
 
 ### `farmer-registry`
 
@@ -635,6 +647,7 @@
 | `update_zone` | `fn update_zone( env: Env, zone_id: u32, vertices: Vec<Vertex>, name: soroban_sdk::String, )` |
 | `get_zone` | `fn get_zone(env: Env, zone_id: u32) -> Option<AfforestationZone>` |
 | `submit_proof_in_zone` | `fn submit_proof_in_zone( env: Env, farmer_id: Address, commitment: BytesN<32>, lat: i32, lon: i32, nonce: u64, zone_id: u32, )` |
+| `submit_perimeter_proof` | `fn submit_perimeter_proof( env: Env, farmer_id: Address, commitment: BytesN<32>, perimeter: Vec<i32>, nonce: u64, zone_id: u32, )` — closed `[lat, lon, ...]` microdegree ring, max 64 vertices; validates every vertex and rejects proper edge crossings. |
 | `submit_proof` | `fn submit_proof( env: Env, farmer_id: Address, commitment: BytesN<32>, in_region: bool, nonce: u64, )` |
 | `get_proof` | `fn get_proof(env: Env, commitment: BytesN<32>) -> Option<LocationProofEntry>` |
 | `is_proven` | `fn is_proven(env: Env, commitment: BytesN<32>) -> bool` |
@@ -700,12 +713,15 @@
 | `remove_issuer` | `fn remove_issuer(env: Env, issuer: Address)` |
 | `get_issuers` | `fn get_issuers(env: Env) -> Vec<IssuerRecord>` |
 | `is_issuer` | `fn is_issuer(env: Env, addr: Address) -> bool` |
-| `mint` | `fn mint(env: Env, to: Address, token_id: u64, metadata: CertificateMetadata)` |
 | `mint` | `fn mint( env: Env, issuer: Address, to: Address, token_id: u64, metadata: CertificateMetadata, )` |
+| `mint_soulbound` | `fn mint_soulbound( env: Env, issuer: Address, to: Address, token_id: u64, metadata: CertificateMetadata, )` |
 | `batch_mint` | `fn batch_mint( env: Env, issuer: Address, to: Address, token_ids: Vec<u64>, metadatas: Vec<CertificateMetadata>, )` |
+| `batch_mint_soulbound` | `fn batch_mint_soulbound( env: Env, issuer: Address, to: Address, token_ids: Vec<u64>, metadatas: Vec<CertificateMetadata>, )` |
 | `merge` | `fn merge( env: Env, owner: Address, token_ids: Vec<u64>, new_token_id: u64, merged_metadata: CertificateMetadata, )` |
 | `split` | `fn split( env: Env, owner: Address, original_token_id: u64, new_token_id_1: u64, new_token_id_2: u64, metadata_1: CertificateMetadata, metadata_2: CertificateMetadata, )` |
 | `trade` | `fn trade( env: Env, seller: Address, buyer: Address, token_id: u64, payment_token: Address, price: i128, )` |
+| `make_soulbound` | `fn make_soulbound(env: Env, authority: Address, token_id: u64)` |
+| `is_soulbound` | `fn is_soulbound(env: Env, token_id: u64) -> bool` |
 | `get_token` | `fn get_token(env: Env, token_id: u64) -> Option<Token>` |
 | `owner_of` | `fn owner_of(env: Env, token_id: u64) -> Option<Address>` |
 | `original_planter_of` | `fn original_planter_of(env: Env, token_id: u64) -> Option<Address>` |
@@ -715,6 +731,11 @@
 | `is_paused` | `fn is_paused(env: Env) -> bool` |
 | `render_svg` | `fn render_svg(env: Env, token_id: u64) -> String` |
 | `token_uri` | `fn token_uri(env: Env, token_id: u64) -> String` |
+| `register_protocol_project` | `fn register_protocol_project( env: Env, project_id: Symbol, protocol: VerificationProtocol, registry_id: String, standard_version: String, methodology: String, total_approved_credits_tonnes: u64, )` |
+| `validate_and_issue_protocol_nft` | `fn validate_and_issue_protocol_nft( env: Env, issuer: Address, project_id: Symbol, to: Address, token_id: u64, credits_tonnes: u64, serial_number_start: String, serial_number_end: String, registry_url: String, metadata: CertificateMetadata, ) -> u64` |
+| `validate_protocol_credits` | `fn validate_protocol_credits(env: Env, project_id: Symbol, credits_tonnes: u64) -> bool` |
+| `get_protocol_project` | `fn get_protocol_project(env: Env, project_id: Symbol) -> ProtocolProject` |
+| `get_protocol_validation` | `fn get_protocol_validation(env: Env, token_id: u64) -> ProtocolValidationRecord` |
 
 #### Public types
 
@@ -724,17 +745,28 @@
 | `IssuerRecord` | `#[contracttype]` or public Rust type in `contracts/nft-certificate/src/lib.rs` |
 | `NftCertError` | `#[contracttype]` or public Rust type in `contracts/nft-certificate/src/lib.rs` |
 | `NftCertificate` | `#[contracttype]` or public Rust type in `contracts/nft-certificate/src/lib.rs` |
+| `ProtocolProject` | `#[contracttype]` or public Rust type in `contracts/nft-certificate/src/lib.rs` |
+| `ProtocolValidationRecord` | `#[contracttype]` or public Rust type in `contracts/nft-certificate/src/lib.rs` |
 | `Token` | `#[contracttype]` or public Rust type in `contracts/nft-certificate/src/lib.rs` |
+| `VerificationProtocol` | `#[contracttype]` or public Rust type in `contracts/nft-certificate/src/lib.rs` |
 
 #### Event topics
 
 | Topic | Source |
 |---|---|
+| `btch_mnt` | `env.events().publish` in `contracts/nft-certificate/src/lib.rs` |
 | `issAdd` | `env.events().publish` in `contracts/nft-certificate/src/lib.rs` |
 | `issRm` | `env.events().publish` in `contracts/nft-certificate/src/lib.rs` |
 | `merged` | `env.events().publish` in `contracts/nft-certificate/src/lib.rs` |
 | `minted` | `env.events().publish` in `contracts/nft-certificate/src/lib.rs` |
 | `paused` | `env.events().publish` in `contracts/nft-certificate/src/lib.rs` |
+| `proto_nft` | `env.events().publish` in `contracts/nft-certificate/src/lib.rs` |
+| `proto_reg` | `env.events().publish` in `contracts/nft-certificate/src/lib.rs` |
+| `soulBtch` | `env.events().publish` in `contracts/nft-certificate/src/lib.rs` |
+| `soulMint` | `env.events().publish` in `contracts/nft-certificate/src/lib.rs` |
+| `soulbond` | `env.events().publish` in `contracts/nft-certificate/src/lib.rs` |
+| `split` | `env.events().publish` in `contracts/nft-certificate/src/lib.rs` |
+| `traded` | `env.events().publish` in `contracts/nft-certificate/src/lib.rs` |
 | `unpaused` | `env.events().publish` in `contracts/nft-certificate/src/lib.rs` |
 
 ### `nullifier-registry`
@@ -1151,6 +1183,10 @@
 |---|---|
 | `initialize` | `fn initialize(env: Env, signers: Vec<Address>, token: Address)` |
 | `deposit` | `fn deposit(env: Env, from: Address, amount: i128)` |
+| `record_protocol_fee` | `fn record_protocol_fee(env: Env, payment_token: Address, amount: i128)` |
+| `protocol_fees` | `fn protocol_fees(env: Env, payment_token: Address) -> i128` |
+| `total_protocol_fees` | `fn total_protocol_fees(env: Env) -> i128` |
+| `asset_balance` | `fn asset_balance(env: Env, token: Address) -> i128` |
 | `propose` | `fn propose(env: Env, signer: Address, to: Address, amount: i128) -> u32` |
 | `approve` | `fn approve(env: Env, signer: Address, proposal_id: u32)` |
 | `cancel` | `fn cancel(env: Env, signer: Address, proposal_id: u32)` |
@@ -1172,6 +1208,7 @@
 
 | Topic | Source |
 |---|---|
+| `fee_rcvd` | `env.events().publish` in `contracts/treasury/src/lib.rs` |
 | `proposed` | `env.events().publish` in `contracts/treasury/src/lib.rs` |
 
 ### `tree-escrow`
@@ -1360,9 +1397,10 @@
 | `initialize` | `fn initialize( env: Env, admin: Address, stake_token: Address, min_stake_amount: i128, governance_contract: Address, replanting_buffer_pool: Address, sla_penalty_amount: i128, )` |
 | `register` | `fn register(env: Env, verifier: Address)` |
 | `stake` | `fn stake(env: Env, verifier: Address, amount: i128)` |
-| `slash` | `fn slash(env: Env, verifier: Address, slash_amount: i128)` |
-| `slash_invalid_approval` | `fn slash_invalid_approval( env: Env, verifier: Address, reason: InvalidApprovalKind, ) -> u64` |
-| `appeal_slash` | `fn appeal_slash(env: Env, verifier: Address, slash_id: u64, _reason: soroban_sdk::String)` |
+| `slash` | `fn slash(env: Env, verifier: Address, slash_amount: i128) -> u64` |
+| `slash_invalid_approval` | `fn slash_invalid_approval( env: Env, verifier: Address, reason: InvalidApprovalKind, evidence_hash: BytesN<32>, ) -> u64` |
+| `appeal_slash` | `fn appeal_slash(env: Env, verifier: Address, slash_id: u64, reason: soroban_sdk::String)` |
+| `resolve_appeal` | `fn resolve_appeal(env: Env, slash_id: u64, uphold: bool)` |
 | `execute_slash` | `fn execute_slash(env: Env, slash_id: u64)` |
 | `get_offense_count` | `fn get_offense_count(env: Env, verifier: Address) -> u32` |
 | `slash_escalated` | `fn slash_escalated(env: Env, verifier: Address, base_slash_amount: i128) -> i128` |
@@ -1384,6 +1422,10 @@
 | `delegate` | `fn delegate(env: Env, delegator: Address, verifier: Address, amount: i128)` |
 | `undelegate` | `fn undelegate(env: Env, delegator: Address, verifier: Address)` |
 | `get_delegation` | `fn get_delegation(env: Env, verifier: Address, delegator: Address) -> i128` |
+
+#### Slash request lifecycle
+
+`slash` and `slash_invalid_approval` create appealable requests and return their request ID; stake is transferred only after `execute_slash` succeeds following the appeal window. `SlashRequest.reason` is `None` for a generic admin slash, `Some(1)` for a dead-tree approval, and `Some(2)` for invalid progress. An unresolved or appealed slash blocks `unstake`; a rejected appeal or executed slash releases that restriction.
 
 #### Public types
 
@@ -1423,6 +1465,10 @@
 | `batch_submit_commitments` | `fn batch_submit_commitments( env: Env, farmers: Vec<Address>, commitments: Vec<BytesN<32>>, region_indices: Vec<u32>, )` |
 | `batch_approve_locations` | `fn batch_approve_locations( env: Env, commitments: Vec<BytesN<32>>, proof_digests: Vec<BytesN<32>>, )` |
 | `batch_reject_locations` | `fn batch_reject_locations(env: Env, commitments: Vec<BytesN<32>>)` |
+| `verify_location_proof` | `fn verify_location_proof(env: Env, submitter: Address, proof: LocationProof, input: LocationProofInput) -> bool` |
+| `is_nullifier_spent` | `fn is_nullifier_spent(env: Env, nullifier: BytesN<32>) -> bool` |
+| `get_verification_key_hash` | `fn get_verification_key_hash(env: Env) -> BytesN<32>` |
+| `get_boundary_commitment` | `fn get_boundary_commitment(env: Env) -> BytesN<32>` |
 
 #### Public types
 
@@ -1430,6 +1476,9 @@
 |---|---|
 | `CachedProofResult` | `#[contracttype]` or public Rust type in `contracts/zk-location-verifier/src/lib.rs` |
 | `LocationVerification` | `#[contracttype]` or public Rust type in `contracts/zk-location-verifier/src/lib.rs` |
+| `LocationProof` | `#[contracttype]` in `contracts/zk-location-verifier/src/lib.rs` — BN254 Groth16 A/B/C points |
+| `LocationProofInput` | `#[contracttype]` in `contracts/zk-location-verifier/src/lib.rs` — boundary commitment + nullifier |
+| `SpentNullifier` | `#[contracttype]` in `contracts/zk-location-verifier/src/lib.rs` — replay audit record |
 | `VerificationStatus` | `#[contracttype]` or public Rust type in `contracts/zk-location-verifier/src/lib.rs` |
 | `ZkLocationError` | `#[contracttype]` or public Rust type in `contracts/zk-location-verifier/src/lib.rs` |
 | `ZkLocationVerifier` | `#[contracttype]` or public Rust type in `contracts/zk-location-verifier/src/lib.rs` |
@@ -1438,7 +1487,8 @@
 
 | Topic | Source |
 |---|---|
-| — | No inline `symbol_short!` event topics detected. |
+| `zkLocVer` | `env.events().publish` in `contracts/zk-location-verifier/src/lib.rs` (Circuit 2 verification) |
+| — | Other inline `symbol_short!` topics are declared in the contract source. |
 
 ### `zk-verifier`
 

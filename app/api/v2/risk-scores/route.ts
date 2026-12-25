@@ -31,7 +31,7 @@ import {
   type ProjectRiskInput,
   type RiskRating,
 } from '@/backend/src/services/projectRiskScoring';
-import { listProjectRiskScores } from '@/lib/services/project-risk-score.service';
+import '@/lib/services/project-risk-score.service';
 import { apiVersionHeaders } from '@/lib/api/versioning';
 
 export const runtime = 'nodejs';
@@ -94,10 +94,7 @@ export function GET(request: Request): NextResponse {
   const url = new URL(request.url);
   const projectId = url.searchParams.get('projectId');
   const rating = url.searchParams.get('rating');
-  const limit = Math.min(
-    parseInt(url.searchParams.get('limit') || '20', 10) || 20,
-    100
-  );
+  const limit = Math.min(parseInt(url.searchParams.get('limit') || '20', 10) || 20, 100);
   const offset = parseInt(url.searchParams.get('offset') || '0', 10) || 0;
 
   if (projectId) {
@@ -108,10 +105,7 @@ export function GET(request: Request): NextResponse {
         { status: 404, headers: headers() }
       );
     }
-    return NextResponse.json(
-      { success: true, riskScore: calculateProjectRiskScore(input) },
-      { headers: headers() }
-    );
+    return NextResponse.json(calculateProjectRiskScore(input), { headers: headers() });
   }
 
   if (rating && !RATINGS.includes(rating as RiskRating)) {
@@ -122,14 +116,14 @@ export function GET(request: Request): NextResponse {
   }
 
   const ranked = rankProjectsByRisk(SAMPLE_PROJECT_RISK_INPUTS);
-  const projects = rating ? ranked.filter((p) => p.rating === rating) : ranked;
-  const paginatedProjects = projects.slice(offset, offset + limit);
+  const filteredProjects = rating ? ranked.filter((p) => p.rating === rating) : ranked;
+  const paginatedProjects = filteredProjects.slice(offset, offset + limit);
 
   return NextResponse.json(
     {
       success: true,
-      data: paginatedProjects,
-      total: projects.length,
+      projects: paginatedProjects,
+      total: filteredProjects.length,
       limit,
       offset,
     },
@@ -160,13 +154,10 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const score = calculateProjectRiskScore(parsed.data as ProjectRiskInput);
-  return NextResponse.json(
-    { success: true, riskScore: score },
-    {
-      headers: {
-        'Cache-Control': 'no-store',
-        ...(apiVersionHeaders('v2') as Record<string, string>),
-      },
-    }
-  );
+  return NextResponse.json(score, {
+    headers: {
+      'Cache-Control': 'no-store',
+      ...(apiVersionHeaders('v2') as Record<string, string>),
+    },
+  });
 }

@@ -23,6 +23,8 @@ import {
   allocateRetirements,
   buildProjectMetadata,
   loadBuyerLedger,
+  loadIndexedTransactionsForBuyer,
+  loadProjectCatalogueFromDb,
   mapPurchaseRow,
   mapPurchaseToPosition,
   mapRetirementRow,
@@ -107,6 +109,31 @@ function retirement(overrides: Partial<LedgerRetirement> = {}): LedgerRetirement
   };
 }
 
+const DB_CATALOGUE = new Map([
+  [
+    'proj-001',
+    {
+      name: 'Amazon Rainforest Reforestation',
+      type: 'Reforestation',
+      location: 'Brazil, Amazon Basin',
+      vintageYear: 2023,
+      coBenefits: ['Biodiversity', 'Water Conservation', 'Indigenous Communities'],
+      platform: 'gold-standard' as const,
+    },
+  ],
+  [
+    'proj-002',
+    {
+      name: 'Wind Energy Farm - Texas',
+      type: 'Renewable Energy',
+      location: 'Texas, USA',
+      vintageYear: 2024,
+      coBenefits: ['Clean Energy', 'Job Creation'],
+      platform: 'verra' as const,
+    },
+  ],
+]);
+
 // ── Row mapping ───────────────────────────────────────────────────────────────
 
 describe('mapPurchaseRow', () => {
@@ -185,14 +212,18 @@ describe('mapRetirementRow', () => {
 
 describe('buildProjectMetadata', () => {
   it('prefers the retirement receipt snapshot over the catalogue', () => {
-    const metadata = buildProjectMetadata([
-      retirement({
-        projectName: 'Renamed after purchase',
-        projectType: 'Reforestation',
-        projectLocation: 'Brazil, Amazon Basin',
-        coBenefits: ['Biodiversity'],
-      }),
-    ]);
+    const metadata = buildProjectMetadata(
+      [
+        retirement({
+          projectName: 'Renamed after purchase',
+          projectType: 'Reforestation',
+          projectLocation: 'Brazil, Amazon Basin',
+          coBenefits: ['Biodiversity'],
+        }),
+      ],
+      [],
+      DB_CATALOGUE
+    );
 
     expect(metadata.get('proj-001')).toEqual({
       name: 'Renamed after purchase',
@@ -206,7 +237,11 @@ describe('buildProjectMetadata', () => {
 
   it('prefers the most recent receipt snapshot over earlier ones', () => {
     const metadata = buildProjectMetadata([
-      retirement({ retirementId: 'ret-1', projectName: 'Original name', projectType: 'Reforestation' }),
+      retirement({
+        retirementId: 'ret-1',
+        projectName: 'Original name',
+        projectType: 'Reforestation',
+      }),
       retirement({
         retirementId: 'ret-2',
         retiredAt: '2026-03-01T00:00:00.000Z',
@@ -224,11 +259,13 @@ describe('buildProjectMetadata', () => {
   });
 
   it('falls back to the catalogue for fields the receipt omits', () => {
-    const metadata = buildProjectMetadata([
-      retirement({ projectType: null, projectLocation: null, vintageYear: null, coBenefits: [] }),
-    ]);
+    const metadata = buildProjectMetadata(
+      [retirement({ projectType: null, projectLocation: null, vintageYear: null, coBenefits: [] })],
+      [],
+      DB_CATALOGUE
+    );
 
-    // proj-001 is a Gold Standard reforestation project in the catalogue.
+    // proj-001 is a Gold Standard reforestation project in the DB catalogue.
     expect(metadata.get('proj-001')).toMatchObject({
       type: 'Reforestation',
       location: 'Brazil, Amazon Basin',
@@ -238,7 +275,7 @@ describe('buildProjectMetadata', () => {
   });
 
   it('resolves catalogue metadata for a purchased project that was never retired', () => {
-    const metadata = buildProjectMetadata([], ['proj-002']);
+    const metadata = buildProjectMetadata([], ['proj-002'], DB_CATALOGUE);
 
     expect(metadata.get('proj-002')).toEqual({
       name: 'Wind Energy Farm - Texas',
@@ -362,7 +399,10 @@ describe('allocateRetirements', () => {
   it('ignores zero and negative receipt quantities', () => {
     const { unallocatedTonnes } = allocateRetirements(
       [purchase()],
-      [retirement({ retirementId: 'ret-0', tonnes: 0 }), retirement({ retirementId: 'ret-neg', tonnes: -5 })]
+      [
+        retirement({ retirementId: 'ret-0', tonnes: 0 }),
+        retirement({ retirementId: 'ret-neg', tonnes: -5 }),
+      ]
     );
 
     expect(unallocatedTonnes).toBe(0);
@@ -387,7 +427,7 @@ describe('allocateRetirements', () => {
 // ── Position mapping ──────────────────────────────────────────────────────────
 
 describe('mapPurchaseToPosition', () => {
-  const metadata = buildProjectMetadata([retirement()]);
+  const metadata = buildProjectMetadata([retirement()], [], DB_CATALOGUE);
 
   it('emits an active position for a lot with no retirement', () => {
     const position = mapPurchaseToPosition(purchase(), undefined, metadata);
@@ -417,7 +457,10 @@ describe('mapPurchaseToPosition', () => {
   it('keeps a partly retired lot active and reports the real retired tonnage', () => {
     const position = mapPurchaseToPosition(
       purchase(),
-      { retiredTonnes: 30, retirement: { retirementId: 'ret-1', retiredAt: '2026-01-20T00:00:00.000Z' } },
+      {
+        retiredTonnes: 30,
+        retirement: { retirementId: 'ret-1', retiredAt: '2026-01-20T00:00:00.000Z' },
+      },
       metadata
     );
 
@@ -429,7 +472,10 @@ describe('mapPurchaseToPosition', () => {
   it('marks a fully retired lot retired', () => {
     const position = mapPurchaseToPosition(
       purchase(),
-      { retiredTonnes: 100, retirement: { retirementId: 'ret-1', retiredAt: '2026-01-20T00:00:00.000Z' } },
+      {
+        retiredTonnes: 100,
+        retirement: { retirementId: 'ret-1', retiredAt: '2026-01-20T00:00:00.000Z' },
+      },
       metadata
     );
 
@@ -457,8 +503,12 @@ describe('mapPurchaseToPosition', () => {
   });
 
   it('resolves catalogue metadata for a never-retired lot', () => {
-    const metadata = buildProjectMetadata([], ['proj-002']);
-    const position = mapPurchaseToPosition(purchase({ projectId: 'proj-002' }), undefined, metadata);
+    const metadata = buildProjectMetadata([], ['proj-002'], DB_CATALOGUE);
+    const position = mapPurchaseToPosition(
+      purchase({ projectId: 'proj-002' }),
+      undefined,
+      metadata
+    );
 
     expect(position).toMatchObject({
       platform: 'verra',
@@ -475,7 +525,11 @@ describe('mapPurchaseToPosition', () => {
 
 describe('ledger source id', () => {
   it('tags positions so they can be attributed back to the ledger', () => {
-    const position = mapPurchaseToPosition(purchase(), undefined, buildProjectMetadata([retirement()]));
+    const position = mapPurchaseToPosition(
+      purchase(),
+      undefined,
+      buildProjectMetadata([retirement()])
+    );
     expect(position.sourceId).toBe('buyer-ledger');
   });
 });
@@ -497,10 +551,9 @@ describe('resolveBuyerWallet', () => {
     query.mockResolvedValueOnce({ rows: [{ wallet_address: WALLET }] });
 
     await expect(resolveBuyerWallet(PROGRAM_ID)).resolves.toBe(WALLET);
-    expect(query).toHaveBeenCalledWith(
-      expect.stringContaining('corporate_offset_programs'),
-      [PROGRAM_ID]
-    );
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('corporate_offset_programs'), [
+      PROGRAM_ID,
+    ]);
   });
 
   it('returns null when the program has no enrolled wallet', async () => {
@@ -560,8 +613,16 @@ describe('loadBuyerLedger', () => {
     query
       .mockResolvedValueOnce({
         rows: [
-          purchaseRow({ id: 'lot-old', purchase_date: '2025-12-01T00:00:00.000Z', quantity_tco2e: '60.0000' }),
-          purchaseRow({ id: 'lot-new', purchase_date: '2026-01-20T00:00:00.000Z', quantity_tco2e: '40.0000' }),
+          purchaseRow({
+            id: 'lot-old',
+            purchase_date: '2025-12-01T00:00:00.000Z',
+            quantity_tco2e: '60.0000',
+          }),
+          purchaseRow({
+            id: 'lot-new',
+            purchase_date: '2026-01-20T00:00:00.000Z',
+            quantity_tco2e: '40.0000',
+          }),
         ],
       })
       .mockResolvedValueOnce({ rows: [retirementRow({ credit_amount: '80.0000' })] });
@@ -599,6 +660,84 @@ describe('loadBuyerLedger', () => {
     const [retirementSql, retirementParams] = query.mock.calls[1];
     expect(retirementSql).toContain('created_at <= $2');
     expect(retirementSql).not.toContain('created_at >=');
-    expect(retirementParams).toEqual([WALLET, '2026-02-02T00:00:00.000Z']);
+    expect(retirementParams).toEqual([WALLET, '2026-02-02T00:00:00.000Z', null]);
+  });
+
+  it('filters retirements and positions by region using parameterized SQL', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [purchaseRow()] })
+      .mockResolvedValueOnce({ rows: [retirementRow({ project_location: 'Brazil, Amazon Basin' })] });
+
+    const ledger = await loadBuyerLedger({
+      portfolioId: WALLET,
+      region: 'Brazil',
+      asOf: new Date('2026-02-02T00:00:00.000Z'),
+    });
+
+    const [retirementSql, retirementParams] = query.mock.calls[1];
+    expect(retirementSql).toContain('project_location ILIKE');
+    expect(retirementParams).toEqual([WALLET, '2026-02-02T00:00:00.000Z', 'Brazil']);
+    expect(ledger.positions).toHaveLength(1);
+  });
+
+  it('queries indexed_transactions with parameterized date bounds', async () => {
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          tx_hash: 'tx-idx-1',
+          tx_type: 'token_mint',
+          amount: '50.0000000',
+          created_at: '2026-01-15T00:00:00.000Z',
+        },
+      ],
+    });
+
+    const txs = await loadIndexedTransactionsForBuyer(
+      WALLET,
+      '2026-01-01T00:00:00.000Z',
+      '2026-01-31T23:59:59.000Z'
+    );
+
+    expect(txs).toEqual([
+      {
+        txHash: 'tx-idx-1',
+        txType: 'token_mint',
+        amount: 50,
+        createdAt: '2026-01-15T00:00:00.000Z',
+      },
+    ]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('FROM indexed_transactions'), [
+      WALLET,
+      '2026-01-01T00:00:00.000Z',
+      '2026-01-31T23:59:59.000Z',
+    ]);
+  });
+
+  it('loads project catalogue metadata from PostgreSQL with region filter', async () => {
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          project_id: 'proj-db-1',
+          project_name: 'DB Forest Project',
+          project_type: 'Reforestation',
+          project_location: 'Kenya',
+          vintage_year: 2025,
+          co_benefits: ['Biodiversity'],
+        },
+      ],
+    });
+
+    const catalogue = await loadProjectCatalogueFromDb(['proj-db-1'], 'Kenya');
+    expect(catalogue.get('proj-db-1')).toMatchObject({
+      name: 'DB Forest Project',
+      type: 'Reforestation',
+      location: 'Kenya',
+      vintageYear: 2025,
+      coBenefits: ['Biodiversity'],
+    });
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('FROM retirement_receipts'), [
+      ['proj-db-1'],
+      'Kenya',
+    ]);
   });
 });

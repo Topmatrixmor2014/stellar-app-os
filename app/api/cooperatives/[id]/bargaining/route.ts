@@ -4,6 +4,8 @@ import {
   createBargainingRound,
   finalizeBargainingRound,
   listBargainingRounds,
+  loadCooperativeStoreFromDatabase,
+  persistCooperativeToDatabase,
   submitBuyerOffer,
   voteOnOffer,
 } from '@/lib/api/cooperatives';
@@ -25,6 +27,7 @@ interface BargainingRequestBody {
   action?: 'create_round' | 'submit_offer' | 'vote' | 'finalize';
   roundId?: string;
   targetQuantityTons?: number;
+  floorPricePerTon?: number;
   deadlineHours?: number;
   buyerId?: string;
   buyerName?: string;
@@ -40,12 +43,10 @@ interface BargainingRequestBody {
  *
  * Lists every bargaining round plus the cooperative's current terms.
  */
-export async function GET(
-  _request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
+    await loadCooperativeStoreFromDatabase();
     return NextResponse.json({
       success: true,
       rounds: listBargainingRounds(id),
@@ -65,12 +66,10 @@ export async function GET(
  *  - `vote`          → records a member vote (quorum resolves the round)
  *  - `finalize`      → tallies votes once quorum is reached
  */
-export async function POST(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
+    await loadCooperativeStoreFromDatabase();
     const body = await readJsonBody<BargainingRequestBody>(request);
     if (!body) return invalidJsonResponse();
 
@@ -78,9 +77,11 @@ export async function POST(
       case 'create_round': {
         const input: CreateBargainingRoundInput = {
           targetQuantityTons: body.targetQuantityTons,
+          floorPricePerTon: body.floorPricePerTon,
           deadlineHours: body.deadlineHours,
         };
         const round = createBargainingRound(id, input);
+        await persistCooperativeToDatabase(id);
         return NextResponse.json(
           { success: true, round, terms: computeCollectiveBargainingTerms(id) },
           { status: 201 }
@@ -89,7 +90,10 @@ export async function POST(
 
       case 'submit_offer': {
         if (!body.roundId) {
-          return NextResponse.json({ success: false, error: 'roundId is required' }, { status: 400 });
+          return NextResponse.json(
+            { success: false, error: 'roundId is required' },
+            { status: 400 }
+          );
         }
         const input: SubmitBuyerOfferInput = {
           buyerId: body.buyerId ?? '',
@@ -99,26 +103,35 @@ export async function POST(
           terms: body.terms,
         };
         const round = submitBuyerOffer(id, body.roundId, input);
+        await persistCooperativeToDatabase(id);
         return NextResponse.json({ success: true, round });
       }
 
       case 'vote': {
         if (!body.roundId) {
-          return NextResponse.json({ success: false, error: 'roundId is required' }, { status: 400 });
+          return NextResponse.json(
+            { success: false, error: 'roundId is required' },
+            { status: 400 }
+          );
         }
         const input: VoteOnOfferInput = {
           memberId: body.memberId ?? '',
           vote: body.vote as BargainingVoteChoice,
         };
         const round = voteOnOffer(id, body.roundId, input);
+        await persistCooperativeToDatabase(id);
         return NextResponse.json({ success: true, round });
       }
 
       case 'finalize': {
         if (!body.roundId) {
-          return NextResponse.json({ success: false, error: 'roundId is required' }, { status: 400 });
+          return NextResponse.json(
+            { success: false, error: 'roundId is required' },
+            { status: 400 }
+          );
         }
         const round = finalizeBargainingRound(id, body.roundId);
+        await persistCooperativeToDatabase(id);
         return NextResponse.json({ success: true, round });
       }
 

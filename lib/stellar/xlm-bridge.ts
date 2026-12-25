@@ -17,7 +17,6 @@ import {
   Contract,
   Keypair,
   Networks,
-  Operation,
   SorobanRpc,
   TransactionBuilder,
   nativeToScVal,
@@ -38,7 +37,7 @@ function getNetworkPassphrase(network: NetworkType): string {
   return network === 'mainnet' ? Networks.PUBLIC : Networks.TESTNET;
 }
 
-export function getBridgeContractId(network: NetworkType): string {
+export function getBridgeContractId(_network: NetworkType): string {
   const id = process.env.NEXT_PUBLIC_CONTRACT_XLM_BRIDGE;
   if (!id) throw new Error('NEXT_PUBLIC_CONTRACT_XLM_BRIDGE is not set');
   return id;
@@ -47,6 +46,17 @@ export function getBridgeContractId(network: NetworkType): string {
 // ── Types (mirrors contracts/xlm-bridge/src/lib.rs) ──────────────────────────
 
 export type BridgeLockStatus = 'Locked' | 'Executed' | 'Cancelled';
+
+export const EVM_SOURCE_CHAINS = ['ethereum', 'polygon', 'arbitrum', 'optimism', 'base'] as const;
+export type EvmSourceChain = (typeof EVM_SOURCE_CHAINS)[number];
+
+export function isValidEvmAddress(value: unknown): value is string {
+  return typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value.trim());
+}
+
+export function isValidBridgeSourceAddress(chain: string, value: unknown): boolean {
+  return (EVM_SOURCE_CHAINS as readonly string[]).includes(chain) && isValidEvmAddress(value);
+}
 
 export interface BridgeLock {
   id: number;
@@ -62,6 +72,7 @@ export interface BridgeLock {
   lockedAt: number;
   status: BridgeLockStatus;
   treesBought: string;
+  finality: 'pending' | 'final';
 }
 
 export interface BridgeConfig {
@@ -96,7 +107,7 @@ function addr(v: string): xdr.ScVal {
 function statusToScVal(status: BridgeLockStatus): xdr.ScVal {
   const variant = xdr.ScVal.scvVec([
     xdr.ScVal.scvSymbol(
-      status === 'Locked' ? 'Locked' : status === 'Executed' ? 'Executed' : 'Cancelled',
+      status === 'Locked' ? 'Locked' : status === 'Executed' ? 'Executed' : 'Cancelled'
     ),
   ]);
   return variant;
@@ -117,6 +128,7 @@ function lockFromScVal(v: ReturnType<typeof scValToNative>): BridgeLock {
     lockedAt: Number(v.locked_at),
     status: Object.keys(v.status)[0] as BridgeLockStatus,
     treesBought: String(v.trees_bought),
+    finality: Object.keys(v.status)[0] === 'Locked' ? 'pending' : 'final',
   };
 }
 
@@ -124,7 +136,7 @@ async function simulateCall<T>(
   method: string,
   args: xdr.ScVal[],
   network: NetworkType,
-  decode: (result: xdr.ScVal) => T,
+  decode: (result: xdr.ScVal) => T
 ): Promise<T> {
   const server = new SorobanRpc.Server(SOROBAN_RPC[network], { allowHttp: false });
   const source = Keypair.random().publicKey();
@@ -148,7 +160,7 @@ async function submitSigned(
   method: string,
   args: xdr.ScVal[],
   network: NetworkType,
-  signAndSend: (xdr: string) => Promise<string>,
+  signAndSend: (xdr: string) => Promise<string>
 ): Promise<string> {
   const server = new SorobanRpc.Server(SOROBAN_RPC[network], { allowHttp: false });
   const contract = new Contract(getBridgeContractId(network));
@@ -171,7 +183,7 @@ async function submitSigned(
   const signedXdr = await signAndSend(prepared.toXDR());
 
   const result = await server.sendTransaction(
-    SorobanRpc.TransactionBuilder.fromXDR(signedXdr, getNetworkPassphrase(network)),
+    SorobanRpc.TransactionBuilder.fromXDR(signedXdr, getNetworkPassphrase(network))
   );
   if (result.status === 'ERROR') {
     throw new Error(`Bridge ${method} submission failed: ${JSON.stringify(result.errorResult)}`);
@@ -182,7 +194,7 @@ async function submitSigned(
 async function submitAdmin(
   method: string,
   args: xdr.ScVal[],
-  network: NetworkType,
+  network: NetworkType
 ): Promise<string> {
   const secret = process.env.STELLAR_FEE_PAYER_SECRET;
   if (!secret) throw new Error('STELLAR_FEE_PAYER_SECRET is not set');
@@ -214,7 +226,7 @@ async function submitAdmin(
  */
 export async function lockForPurchase(
   params: LockForPurchaseParams,
-  network: NetworkType,
+  network: NetworkType
 ): Promise<string> {
   const args = [
     addr(params.senderAddress),
@@ -283,28 +295,20 @@ export async function getBridgeConfig(network: NetworkType): Promise<BridgeConfi
 /** Returns a lock by id, or null when it does not exist. */
 export async function getBridgeLock(
   lockId: number,
-  network: NetworkType,
+  network: NetworkType
 ): Promise<BridgeLock | null> {
-  return simulateCall(
-    'get_lock',
-    [nativeToScVal(lockId, { type: 'u64' })],
-    network,
-    (scv) => {
-      const v = scValToNative(scv);
-      // The contract returns None → empty vec → null.
-      if (v === null || v === undefined) return null;
-      return lockFromScVal(v);
-    },
-  );
+  return simulateCall('get_lock', [nativeToScVal(lockId, { type: 'u64' })], network, (scv) => {
+    const v = scValToNative(scv);
+    // The contract returns None → empty vec → null.
+    if (v === null || v === undefined) return null;
+    return lockFromScVal(v);
+  });
 }
 
 /** Returns all lock ids created by the given sender. */
-export async function getLocksForSender(
-  sender: string,
-  network: NetworkType,
-): Promise<number[]> {
+export async function getLocksForSender(sender: string, network: NetworkType): Promise<number[]> {
   return simulateCall('get_locks_for_sender', [addr(sender)], network, (scv) =>
-    (scValToNative(scv) as unknown[]).map(Number),
+    (scValToNative(scv) as unknown[]).map(Number)
   );
 }
 
@@ -314,7 +318,7 @@ export function quoteBridgeFee(amount: string, network: NetworkType): Promise<st
     'quote_fee',
     [nativeToScVal(BigInt(amount), { type: 'i128' })],
     network,
-    (scv) => String(scValToNative(scv)),
+    (scv) => String(scValToNative(scv))
   );
 }
 
