@@ -16,11 +16,11 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
-import { ArrowRight, Lock, CheckCircle, AlertCircle, Loader2, Info } from 'lucide-react';
+import { ArrowRight, Lock, AlertCircle, Loader2, Info } from 'lucide-react';
 import { Button } from '@/components/atoms/Button';
 import { Text } from '@/components/atoms/Text';
 import { Badge } from '@/components/atoms/Badge';
-import { LoadingSpinner } from '@/components/atoms/LoadingSpinner/LoadingSpinner';
+import '@/components/atoms/LoadingSpinner/LoadingSpinner';
 import { useWalletContext } from '@/contexts/WalletContext';
 import {
   lockForPurchase,
@@ -33,6 +33,8 @@ import {
 } from '@/lib/stellar/xlm-bridge';
 import { showToast } from '@/lib/toast';
 import type { NetworkType } from '@/lib/types/wallet';
+import { StrKey } from '@stellar/stellar-sdk';
+import { isValidEvmAddress } from '@/lib/stellar/xlm-bridge';
 
 // Supported source chains
 const SOURCE_CHAINS = [
@@ -136,13 +138,16 @@ export function CrossChainBridge({
       return;
     }
 
-    if (!form.sourceAddress) {
-      setForm((prev) => ({ ...prev, error: 'Please enter your source chain address' }));
+    if (!isValidEvmAddress(form.sourceAddress)) {
+      setForm((prev) => ({
+        ...prev,
+        error: 'Enter a valid 0x EVM address for the selected chain',
+      }));
       return;
     }
 
-    if (!form.recipient) {
-      setForm((prev) => ({ ...prev, error: 'Please enter a recipient Stellar address' }));
+    if (!StrKey.isValidEd25519PublicKey(form.recipient)) {
+      setForm((prev) => ({ ...prev, error: 'Enter a valid recipient Stellar address' }));
       return;
     }
 
@@ -238,6 +243,12 @@ export function CrossChainBridge({
               >
                 {lock.status}
               </Badge>
+            </div>
+            <div className="flex justify-between text-sm">
+              <Text variant="muted">Bridge finality</Text>
+              <Text variant="body" className="font-semibold">
+                {lock.finality === 'final' ? 'Final' : 'Awaiting attestation'}
+              </Text>
             </div>
             <div className="flex justify-between text-sm">
               <Text variant="muted">Amount Locked</Text>

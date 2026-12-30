@@ -4,12 +4,10 @@ import {
   getTokenizationOrchestrator,
   registryClientFactory,
 } from '@/lib/carbon-tokenization/runtime';
-import {
-  creditVerificationRequestSchema,
-  validationErrors,
-} from '@/lib/certification/validation';
+import { creditVerificationRequestSchema, validationErrors } from '@/lib/certification/validation';
 import logger from '@/lib/logger';
 import { MemoryRateLimiter } from '@/lib/rate-limit';
+import { notifyCreditVerified } from '@/lib/webhook/offset-verification-bridge';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -73,10 +71,7 @@ function deriveOrigin(request: Request): string | undefined {
   return `${proto}://${effectiveHost}`;
 }
 
-function withRetryAfter(
-  response: NextResponse,
-  retryAfterSeconds: number
-): NextResponse {
+function withRetryAfter(response: NextResponse, retryAfterSeconds: number): NextResponse {
   response.headers.set('Retry-After', String(Math.ceil(retryAfterSeconds)));
   return response;
 }
@@ -133,9 +128,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const req: TokenizeRequestBody = parsed.data;
 
-  const walletRate = await walletRateLimiter.limit(
-    `tokenize-credit:wallet:${req.recipientWallet}`
-  );
+  const walletRate = await walletRateLimiter.limit(`tokenize-credit:wallet:${req.recipientWallet}`);
   if (!walletRate.success) {
     return withRetryAfter(
       NextResponse.json(
@@ -158,8 +151,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     return withRetryAfter(
       NextResponse.json(
         {
-          error:
-            'This serial number has been submitted too many times recently',
+          error: 'This serial number has been submitted too many times recently',
           code: 'SERIAL_RATE_LIMITED',
           limit: serialRate.limit,
           remaining: serialRate.remaining,
@@ -201,6 +193,24 @@ export async function POST(request: Request): Promise<NextResponse> {
     const result = await orchestrator.tokenize(tokenizationRequest);
 
     if (result.success) {
+      if (result.tokenId && result.record && result.mint?.txHash) {
+        void notifyCreditVerified({
+          creditId: result.tokenId,
+          assetCode: `CARBON-${result.record.protocol}-${result.record.vintage}`,
+          projectId: result.record.projectId,
+          projectName: result.validation?.project?.projectName ?? result.record.projectId,
+          quantityTonnes: result.record.tonnage,
+          vintage: result.record.vintage,
+          standard: result.record.protocol,
+          verifier: `${result.record.protocol} Registry`,
+          registry: result.record.protocol,
+          verificationReportUrl: null,
+          transactionHash: result.mint.txHash,
+          explorerUrl: `https://stellar.expert/explorer/${result.mint.network === 'mainnet' ? 'public' : 'testnet'}/tx/${result.mint.txHash}`,
+          verifiedAt: result.record.mintedAt,
+        });
+      }
+
       return NextResponse.json(
         {
           success: true,
@@ -241,8 +251,7 @@ export async function POST(request: Request): Promise<NextResponse> {
                       vintage: result.validation.retirement.vintage,
                       tonnage: result.validation.retirement.tonnage,
                       retiredAt: result.validation.retirement.retiredAt,
-                      retirementStatus:
-                        result.validation.retirement.retirementStatus,
+                      retirementStatus: result.validation.retirement.retirementStatus,
                     }
                   : null,
               }

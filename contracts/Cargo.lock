@@ -344,7 +344,7 @@ checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 name = "atomic-swap"
 version = "0.1.0"
 dependencies = [
- "soroban-sdk 21.7.7",
+ "soroban-sdk 27.0.6",
 ]
 
 [[package]]
@@ -440,6 +440,7 @@ dependencies = [
 name = "bonus-pool"
 version = "0.1.0"
 dependencies = [
+ "contract-utils",
  "soroban-sdk 27.0.6",
 ]
 
@@ -513,6 +514,7 @@ dependencies = [
 name = "carbon-futures"
 version = "0.1.0"
 dependencies = [
+ "carbon-price-oracle",
  "soroban-sdk 21.7.7",
 ]
 
@@ -527,10 +529,9 @@ dependencies = [
 name = "carbon-marketplace"
 version = "0.1.0"
 dependencies = [
- "admin-controls",
- "harvesta-errors",
  "proptest",
  "soroban-sdk 27.0.6",
+ "treasury",
 ]
 
 [[package]]
@@ -641,8 +642,10 @@ name = "cross-chain-settlement"
 version = "0.1.0"
 dependencies = [
  "admin-controls",
+ "ed25519-dalek",
  "harvesta-errors",
  "soroban-sdk 27.0.6",
+ "stellar-strkey 0.0.8",
 ]
 
 [[package]]
@@ -956,6 +959,13 @@ dependencies = [
  "sec1",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "endowment-stream"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk 27.0.6",
 ]
 
 [[package]]
@@ -1288,6 +1298,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 
 [[package]]
+name = "impact-certificate-fractionalization"
+version = "0.1.0"
+dependencies = [
+ "harvesta-errors",
+ "soroban-sdk 27.0.6",
+]
+
+[[package]]
 name = "indexmap"
 version = "1.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1607,6 +1625,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "planter-reputation"
+version = "0.1.0"
+dependencies = [
+ "contract-utils",
+ "harvesta-errors",
+ "soroban-sdk 27.0.6",
+]
+
+[[package]]
+name = "planting-bond"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk 27.0.6",
+]
+
+[[package]]
 name = "platform-governance"
 version = "0.1.0"
 dependencies = [
@@ -1673,6 +1707,15 @@ dependencies = [
  "rusty-fork",
  "tempfile",
  "unarray",
+]
+
+[[package]]
+name = "public-seal"
+version = "0.1.0"
+dependencies = [
+ "harvesta-errors",
+ "shared",
+ "soroban-sdk 27.0.6",
 ]
 
 [[package]]
@@ -3165,7 +3208,9 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "xlm-bridge"
 version = "0.1.0"
 dependencies = [
+ "ed25519-dalek",
  "soroban-sdk 27.0.6",
+ "stellar-strkey 0.0.8",
 ]
 
 [[package]]
@@ -3212,6 +3257,7 @@ dependencies = [
 name = "zk-location-verifier"
 version = "0.1.0"
 dependencies = [
+ "contract-utils",
  "harvesta-errors",
  "soroban-sdk 27.0.6",
 ]

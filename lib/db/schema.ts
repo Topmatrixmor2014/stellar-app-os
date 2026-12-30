@@ -99,6 +99,8 @@ export interface DisputeRow {
   assigned_to: string | null;
   resolution_notes: string | null;
   resolution_tx_hash: string | null;
+  /** Soroban transaction hash (or constructed XDR) for the escrow freeze call. */
+  tx_hash: string | null;
   created_at: Date;
   updated_at: Date;
   resolved_at: Date | null;
@@ -281,6 +283,7 @@ export interface ApiKeyRow {
   key_hash: string;
   tier: ApiKeyTier;
   owner_wallet: string | null;
+  scopes?: string[];
   is_active: boolean;
   created_at: Date;
   last_used_at: Date | null;
@@ -334,4 +337,53 @@ export interface TreeWithDetails extends TreeRow {
   planter_stellar: string | null;
   species_name: string | null;
   co2_kg_per_year: string | null;
+}
+
+// ── Referral System (migrations 009 & 029) ───────────────────────────────────
+
+export interface ReferralCodeRow {
+  code: string;
+  referrer_wallet: string;
+  created_at: Date;
+}
+
+export interface ReferralSignupRow {
+  id: number;
+  code: string;
+  referred_wallet: string;
+  referral_type: 'sponsor' | 'planter';
+  first_tree_completed_at: Date | null;
+  first_job_completed_at: Date | null;
+  created_at: Date;
+}
+
+export interface ReferralRewardRow {
+  id: number;
+  referral_id: number;
+  referrer_wallet: string;
+  amount_xlm: string; // NUMERIC returned as string by pg driver
+  period_start: Date;
+  status: 'queued' | 'paid' | 'failed';
+  reward_type: 'sponsor' | 'planter';
+  job_ref: string | null;
+  payout_tx_hash: string | null;
+  created_at: Date;
+  paid_at: Date | null;
+  updated_at: Date;
+}
+
+// ── Email Verification Tokens (migration 030) ────────────────────────────────
+
+export interface EmailVerificationTokenRow {
+  id: number;
+  /** Normalised (lower-cased, trimmed) email address the token was issued for. */
+  email: string;
+  /** Optional owning user id when the token is bound to an account. */
+  user_id: number | null;
+  /** SHA-256 hex digest of the raw token — the raw value is never persisted. */
+  token_hash: string;
+  expires_at: Date;
+  consumed_at: Date | null;
+  invalidated_at: Date | null;
+  created_at: Date;
 }

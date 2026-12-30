@@ -7,7 +7,9 @@
     "projects": "Projets",
     "marketplace": "Marché",
     "transactions": "Transactions",
-    "cooperatives": "Coopératives"
+    "corporateBuyers": "Acheteurs Corporatifs"
+    "cooperatives": "Coopératives",
+    "offramp": "Retrait"
   },
   "header": {
     "connectWallet": "Connecter le Portefeuille",
@@ -92,7 +94,13 @@
     "en": "Anglais",
     "es": "Espagnol",
     "fr": "Français",
+    "de": "Allemand",
     "pt": "Portugais",
+    "ja": "Japonais",
+    "zh": "Mandarin",
+    "hi": "Hindi",
+    "ar": "Arabe",
+    "sw": "Swahili",
     "ha": "Haoussa"
   }
 }

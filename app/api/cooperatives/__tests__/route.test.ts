@@ -5,7 +5,18 @@
  * service: formation, membership, pooling and bargaining.
  */
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Keypair } from '@stellar/stellar-sdk';
+
+const { query, persisted } = vi.hoisted(() => ({
+  query: vi.fn(),
+  persisted: { row: null as null | { cooperative_id: string; payload: any; revision: number } },
+}));
+
+vi.mock('@/lib/db/client', () => ({
+  getPool: () => ({ query, connect: () => ({ query, release: vi.fn() }) }),
+}));
+
 import { resetCooperativeStore } from '@/lib/api/cooperatives';
 import { GET as listGET, POST as createPOST } from '../route';
 import { GET as detailGET } from '../[id]/route';
@@ -13,6 +24,7 @@ import {
   DELETE as membersDELETE,
   GET as membersGET,
   POST as membersPOST,
+  PUT as membersPUT,
 } from '../[id]/members/route';
 import { DELETE as poolDELETE, GET as poolGET, POST as poolPOST } from '../[id]/pool/route';
 import { GET as bargainingGET, POST as bargainingPOST } from '../[id]/bargaining/route';
@@ -31,13 +43,11 @@ function ctx(id: string): { params: Promise<{ id: string }> } {
   return { params: Promise.resolve({ id }) };
 }
 
-async function readJson(response: Response): Promise<any> {
+function readJson(response: Response): Promise<any> {
   return response.json();
 }
 
-async function createCooperativeViaApi(
-  overrides: Record<string, unknown> = {}
-): Promise<string> {
+async function createCooperativeViaApi(overrides: Record<string, unknown> = {}): Promise<string> {
   const response = await createPOST(
     request(BASE, 'POST', {
       name: 'Nairobi Grain Alliance',
@@ -55,8 +65,20 @@ async function createCooperativeViaApi(
 
 async function seedActiveCoop(): Promise<string> {
   const id = await createCooperativeViaApi();
-  await membersPOST(request(`${BASE}/${id}/members`, 'POST', { userId: 'farmer-2' }), ctx(id));
-  await membersPOST(request(`${BASE}/${id}/members`, 'POST', { userId: 'farmer-3' }), ctx(id));
+  await membersPOST(
+    request(`${BASE}/${id}/members`, 'POST', {
+      userId: 'farmer-2',
+      requesterId: 'farmer-founder',
+    }),
+    ctx(id)
+  );
+  await membersPOST(
+    request(`${BASE}/${id}/members`, 'POST', {
+      userId: 'farmer-3',
+      requesterId: 'farmer-founder',
+    }),
+    ctx(id)
+  );
   await poolPOST(
     request(`${BASE}/${id}/pool`, 'POST', {
       projectId: 'proj-001',
@@ -78,11 +100,75 @@ async function seedActiveCoop(): Promise<string> {
 
 beforeEach(() => {
   resetCooperativeStore();
+  persisted.row = null;
+  query.mockReset();
+  query.mockImplementation((sql: string, params: unknown[] = []) => {
+    if (sql.includes('SELECT cooperative_id, payload, revision')) {
+      return Promise.resolve({ rows: persisted.row ? [persisted.row] : [] });
+    }
+    if (sql.includes('INSERT INTO cooperative_documents')) {
+      if (persisted.row && persisted.row.revision !== params[2]) {
+        return Promise.resolve({ rowCount: 0, rows: [] });
+      }
+      const revision = (persisted.row?.revision ?? 0) + 1;
+      persisted.row = {
+        cooperative_id: String(params[0]),
+        payload: JSON.parse(String(params[1])),
+        revision,
+      };
+      return Promise.resolve({ rowCount: 1, rows: [{ revision }] });
+    }
+    const projectId = String(params?.[0] ?? '');
+    const projects: Record<string, Record<string, string>> = {
+      'proj-001': {
+        project_id: 'proj-001',
+        project_name: 'Amazon Rainforest Reforestation',
+        project_type: 'Reforestation',
+        project_location: 'Brazil, Amazon Basin',
+        price_per_ton: '45.50',
+        available_supply: '1250.75',
+        verification_status: 'Gold Standard',
+      },
+      'proj-005': {
+        project_id: 'proj-005',
+        project_name: 'Agroforestry Initiative - Kenya',
+        project_type: 'Agroforestry',
+        project_location: 'Kenya',
+        price_per_ton: '35.00',
+        available_supply: '450.20',
+        verification_status: 'Gold Standard',
+      },
+    };
+    const row = projects[projectId];
+    return Promise.resolve({ rows: row ? [row] : [] });
+  });
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 // ── /api/cooperatives ─────────────────────────────────────────────────────────
 
 describe('GET/POST /api/cooperatives', () => {
+  it('hydrates and persists cooperative snapshots with an increasing revision', async () => {
+    vi.stubEnv('DATABASE_URL', 'postgres://test/database');
+    const id = await createCooperativeViaApi();
+    expect(persisted.row).toMatchObject({ cooperative_id: id, revision: 1 });
+    const added = await membersPOST(
+      request(`${BASE}/${id}/members`, 'POST', {
+        userId: 'farmer-2',
+        requesterId: 'farmer-founder',
+      }),
+      ctx(id)
+    );
+    expect(added.status).toBe(201);
+    expect(persisted.row?.revision).toBe(2);
+    expect(persisted.row?.payload.members).toHaveLength(2);
+    resetCooperativeStore();
+    const fetched = await detailGET(request(`${BASE}/${id}`), ctx(id));
+    expect(fetched.status).toBe(200);
+    expect((await readJson(fetched)).cooperative.members).toHaveLength(2);
+  });
+
   it('forms a cooperative and returns it in the list', async () => {
     const id = await createCooperativeViaApi();
 
@@ -102,7 +188,11 @@ describe('GET/POST /api/cooperatives', () => {
 
   it('applies region and memberId query filters', async () => {
     await createCooperativeViaApi({ region: 'Kenya' });
-    await createCooperativeViaApi({ name: 'Ghana Cocoa Union', region: 'Ghana', founderId: 'gh-1' });
+    await createCooperativeViaApi({
+      name: 'Ghana Cocoa Union',
+      region: 'Ghana',
+      founderId: 'gh-1',
+    });
 
     const kenya = await readJson(await listGET(request(`${BASE}?region=Kenya`)));
     expect(kenya.totalCount).toBe(1);
@@ -125,9 +215,7 @@ describe('GET/POST /api/cooperatives', () => {
   });
 
   it('rejects malformed JSON with 400', async () => {
-    const response = await createPOST(
-      new Request(BASE, { method: 'POST', body: 'not-json{' })
-    );
+    const response = await createPOST(new Request(BASE, { method: 'POST', body: 'not-json{' }));
     expect(response.status).toBe(400);
     await expect(readJson(response)).resolves.toMatchObject({
       success: false,
@@ -175,7 +263,11 @@ describe('/api/cooperatives/:id/members', () => {
     expect(listed.memberCount).toBe(1);
 
     const added = await membersPOST(
-      request(`${BASE}/${id}/members`, 'POST', { userId: 'farmer-2', name: 'Bola' }),
+      request(`${BASE}/${id}/members`, 'POST', {
+        userId: 'farmer-2',
+        name: 'Bola',
+        requesterId: 'farmer-founder',
+      }),
       ctx(id)
     );
     expect(added.status).toBe(201);
@@ -184,12 +276,82 @@ describe('/api/cooperatives/:id/members', () => {
     expect(body.memberCount).toBe(2);
   });
 
+  it('updates validated member weights and allocates pool payout shares', async () => {
+    const founderWallet = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+    const memberWallet = Keypair.random().publicKey();
+    const id = await createCooperativeViaApi({ walletAddress: founderWallet });
+    await membersPOST(
+      request(`${BASE}/${id}/members`, 'POST', {
+        userId: 'farmer-2',
+        walletAddress: memberWallet,
+        requesterId: 'farmer-founder',
+      }),
+      ctx(id)
+    );
+
+    const invalidShares = await membersPUT(
+      request(`${BASE}/${id}/members`, 'PUT', {
+        requesterId: 'farmer-founder',
+        shares: [
+          { userId: 'farmer-founder', shareWeightPercent: 70 },
+          { userId: 'farmer-2', shareWeightPercent: 20 },
+        ],
+      }),
+      ctx(id)
+    );
+    expect(invalidShares.status).toBe(400);
+
+    const shares = await membersPUT(
+      request(`${BASE}/${id}/members`, 'PUT', {
+        requesterId: 'farmer-founder',
+        shares: [
+          { userId: 'farmer-founder', shareWeightPercent: 70 },
+          { userId: 'farmer-2', shareWeightPercent: 30 },
+        ],
+      }),
+      ctx(id)
+    );
+    expect(shares.status).toBe(200);
+
+    const recorded = await poolPOST(
+      request(`${BASE}/${id}/pool`, 'POST', {
+        action: 'record_payout',
+        requesterId: 'farmer-founder',
+        amount: 10,
+        assetCode: 'USDC',
+        transactionHash: 'a'.repeat(64),
+      }),
+      ctx(id)
+    );
+    expect(recorded.status).toBe(201);
+    await expect(readJson(recorded)).resolves.toMatchObject({
+      payout: {
+        allocations: [
+          { userId: 'farmer-founder', walletAddress: founderWallet, amount: 7 },
+          { userId: 'farmer-2', walletAddress: memberWallet, amount: 3 },
+        ],
+      },
+    });
+
+    const history = await readJson(await poolGET(request(`${BASE}/${id}/pool`), ctx(id)));
+    expect(history.payouts).toHaveLength(1);
+  });
+
   it('returns 409 when adding a duplicate member', async () => {
     const id = await createCooperativeViaApi();
-    await membersPOST(request(`${BASE}/${id}/members`, 'POST', { userId: 'farmer-2' }), ctx(id));
+    await membersPOST(
+      request(`${BASE}/${id}/members`, 'POST', {
+        userId: 'farmer-2',
+        requesterId: 'farmer-founder',
+      }),
+      ctx(id)
+    );
 
     const response = await membersPOST(
-      request(`${BASE}/${id}/members`, 'POST', { userId: 'farmer-2' }),
+      request(`${BASE}/${id}/members`, 'POST', {
+        userId: 'farmer-2',
+        requesterId: 'farmer-founder',
+      }),
       ctx(id)
     );
     expect(response.status).toBe(409);
@@ -198,13 +360,19 @@ describe('/api/cooperatives/:id/members', () => {
 
   it('removes a member via query string or body and validates the input', async () => {
     const id = await createCooperativeViaApi();
-    await membersPOST(request(`${BASE}/${id}/members`, 'POST', { userId: 'farmer-2' }), ctx(id));
+    await membersPOST(
+      request(`${BASE}/${id}/members`, 'POST', {
+        userId: 'farmer-2',
+        requesterId: 'farmer-founder',
+      }),
+      ctx(id)
+    );
 
     const missing = await membersDELETE(request(`${BASE}/${id}/members`), ctx(id));
     expect(missing.status).toBe(400);
 
     const removed = await membersDELETE(
-      request(`${BASE}/${id}/members?memberId=farmer-2`, 'DELETE'),
+      request(`${BASE}/${id}/members?memberId=farmer-2&requesterId=farmer-founder`, 'DELETE'),
       ctx(id)
     );
     expect(removed.status).toBe(200);
@@ -213,9 +381,18 @@ describe('/api/cooperatives/:id/members', () => {
       cooperative: { members: [{ userId: 'farmer-founder' }] },
     });
 
-    await membersPOST(request(`${BASE}/${id}/members`, 'POST', { userId: 'farmer-3' }), ctx(id));
+    await membersPOST(
+      request(`${BASE}/${id}/members`, 'POST', {
+        userId: 'farmer-3',
+        requesterId: 'farmer-founder',
+      }),
+      ctx(id)
+    );
     const removedViaBody = await membersDELETE(
-      request(`${BASE}/${id}/members`, 'DELETE', { memberId: 'farmer-3' }),
+      request(`${BASE}/${id}/members`, 'DELETE', {
+        memberId: 'farmer-3',
+        requesterId: 'farmer-founder',
+      }),
       ctx(id)
     );
     expect(removedViaBody.status).toBe(200);
@@ -224,7 +401,7 @@ describe('/api/cooperatives/:id/members', () => {
   it('refuses to remove the founder with 409', async () => {
     const id = await createCooperativeViaApi();
     const response = await membersDELETE(
-      request(`${BASE}/${id}/members?memberId=farmer-founder`, 'DELETE'),
+      request(`${BASE}/${id}/members?memberId=farmer-founder&requesterId=farmer-founder`, 'DELETE'),
       ctx(id)
     );
     expect(response.status).toBe(409);
@@ -337,7 +514,9 @@ describe('/api/cooperatives/:id/bargaining', () => {
       ctx(id)
     );
     expect(voted.status).toBe(200);
-    await expect(readJson(voted)).resolves.toMatchObject({ round: { votes: [{ vote: 'accept' }] } });
+    await expect(readJson(voted)).resolves.toMatchObject({
+      round: { votes: [{ vote: 'accept' }] },
+    });
 
     const premature = await bargainingPOST(
       request(`${BASE}/${id}/bargaining`, 'POST', { action: 'finalize', roundId }),
@@ -388,8 +567,14 @@ describe('/api/cooperatives/:id/bargaining', () => {
     });
 
     const emptyPool = await createCooperativeViaApi({ founderId: 'f2', name: 'Empty Pool Coop' });
-    await membersPOST(request(`${BASE}/${emptyPool}/members`, 'POST', { userId: 'm2' }), ctx(emptyPool));
-    await membersPOST(request(`${BASE}/${emptyPool}/members`, 'POST', { userId: 'm3' }), ctx(emptyPool));
+    await membersPOST(
+      request(`${BASE}/${emptyPool}/members`, 'POST', { userId: 'm2', requesterId: 'f2' }),
+      ctx(emptyPool)
+    );
+    await membersPOST(
+      request(`${BASE}/${emptyPool}/members`, 'POST', { userId: 'm3', requesterId: 'f2' }),
+      ctx(emptyPool)
+    );
     const noPool = await bargainingPOST(
       request(`${BASE}/${emptyPool}/bargaining`, 'POST', { action: 'create_round' }),
       ctx(emptyPool)
@@ -410,7 +595,11 @@ describe('/api/cooperatives/:id/bargaining', () => {
     expect(badAction.status).toBe(400);
 
     const missingRound = await bargainingPOST(
-      request(`${BASE}/${id}/bargaining`, 'POST', { action: 'submit_offer', pricePerTon: 10, quantityTons: 1 }),
+      request(`${BASE}/${id}/bargaining`, 'POST', {
+        action: 'submit_offer',
+        pricePerTon: 10,
+        quantityTons: 1,
+      }),
       ctx(id)
     );
     expect(missingRound.status).toBe(400);
@@ -423,7 +612,10 @@ describe('/api/cooperatives/:id/bargaining', () => {
   });
 
   it('returns 404 for an unknown cooperative on GET', async () => {
-    const response = await bargainingGET(request(`${BASE}/coop-missing/bargaining`), ctx('coop-missing'));
+    const response = await bargainingGET(
+      request(`${BASE}/coop-missing/bargaining`),
+      ctx('coop-missing')
+    );
     expect(response.status).toBe(404);
   });
 });

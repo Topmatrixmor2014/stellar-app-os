@@ -1,103 +1,150 @@
-export interface CampaignSponsor {
-  name: string;
-  /** Multiplier applied to donations, e.g. 2 = every $1 donated is matched with $1 more. */
-  matchMultiplier: number;
+export interface CorporateMatchPledge {
+  corporateName: string;
+  matchTarget: number;
+  matchRemaining: number;
+  multiplier: number;
+  currency: string;
+}
+
+export interface EducationSection {
+  title: string;
+  body: string;
 }
 
 export interface Campaign {
   slug: string;
   title: string;
+  biome: string;
   ecosystem: string;
+  quarter: string;
   location: string;
-  description: string;
-  threats: string[];
-  areaHectares: number;
-  endangeredSpecies: string[];
-  goalUsd: number;
-  /** Total raised from individual donors (before matching). */
-  raisedUsd: number;
-  /** Corporate match multiplier: matched = donations * (multiplier - 1), capped by matchCapUsd. */
-  matchMultiplier: number;
-  matchCapUsd: number;
-  sponsors: CampaignSponsor[];
-  endsAt: string;
+  deadline: string;
+  treesTarget: number;
+  treesRemaining: number;
+  raised: number;
+  isEndangeredBiome: boolean;
+  educationContent: EducationSection[];
+  corporateMatches: CorporateMatchPledge[];
+  /** Charity partner code used for fundraising pages (issue #1705). */
+  charityCode?: string;
+  /** Display name of the charity/NGO partner (issue #1705). */
+  charityName?: string;
+  /** URL of the charity partner logo for co-branding (issue #1705). */
+  charityLogoUrl?: string;
+  /** Co-branded campaign title shown alongside the charity logo (issue #1705). */
+  coBrandedTitle?: string;
 }
 
 export const CAMPAIGNS: Campaign[] = [
   {
-    slug: 'save-the-mangrove-coast',
-    title: 'Save the Mangrove Coast',
-    ecosystem: 'Mangrove Forest',
-    location: 'Niger Delta, Nigeria',
-    description:
-      'Mangrove forests protect coastlines, store up to 10x more carbon than upland forests and nurture fish stocks. Help us restore and protect 1,200 hectares before the next dredging season.',
-    threats: ['Oil spills', 'Illegal logging', 'Coastal erosion'],
-    areaHectares: 1200,
-    endangeredSpecies: ['West African manatee', 'Pygmy hippopotamus'],
-    goalUsd: 250000,
-    raisedUsd: 118400,
-    matchMultiplier: 2,
-    matchCapUsd: 125000,
-    sponsors: [{ name: 'BlueRiver Energy', matchMultiplier: 2 }],
-    endsAt: '2027-03-01T00:00:00Z',
+    slug: 'mangrove-guardians-q3',
+    title: 'Mangrove Guardians: Restoring the Coastal Shield',
+    biome: 'Mangrove Forest',
+    ecosystem: 'Coastal Mangrove Wetland',
+    quarter: 'Q3 2025',
+    location: 'Sundarbans Delta, Bangladesh',
+    deadline: '2025-09-30T23:59:59Z',
+    treesTarget: 250000,
+    treesRemaining: 87500,
+    raised: 162500,
+    isEndangeredBiome: true,
+    educationContent: [
+      {
+        title: 'Why Mangroves Matter',
+        body: 'Mangrove forests are among the most carbon-dense ecosystems on Earth, storing up to five times more carbon per hectare than terrestrial forests. Their tangled root systems buffer coastlines against storm surges and tsunamis, protecting millions of coastal communities.',
+      },
+      {
+        title: 'A Critically Threatened Ecosystem',
+        body: 'More than a third of the world\u2019s mangrove forests have been lost in the past fifty years due to aquaculture expansion, coastal development, and pollution. The Sundarbans, the largest contiguous mangrove forest on Earth, continues to shrink at an alarming rate.',
+      },
+      {
+        title: 'How Your Trees Help',
+        body: 'Every tree planted in this campaign restores critical habitat for endangered species such as the Bengal tiger and the fishing cat, while rebuilding natural coastal defenses. Local community nurseries raise native mangrove propagules, creating sustainable livelihoods alongside ecological restoration.',
+      },
+    ],
+    corporateMatches: [
+      {
+        corporateName: 'BlueWave Logistics',
+        matchTarget: 50000,
+        matchRemaining: 21500,
+        multiplier: 2,
+        currency: 'USD',
+      },
+      {
+        corporateName: 'Coastal Trust Foundation',
+        matchTarget: 25000,
+        matchRemaining: 25000,
+        multiplier: 1,
+        currency: 'USD',
+      },
+    ],
+    charityCode: 'MANGROVE-01',
+    charityName: 'Niger Delta Coastal Trust',
+    charityLogoUrl: '/charities/niger-delta-coastal-trust.svg',
+    coBrandedTitle: 'Save the Mangrove Coast with Niger Delta Coastal Trust',
   },
   {
-    slug: 'protect-the-cloud-forest',
-    title: 'Protect the Cloud Forest',
-    ecosystem: 'Tropical Montane Cloud Forest',
-    location: 'Mount Cameroon, Cameroon',
-    description:
-      'Cloud forests capture moisture from mist and feed rivers for millions of people. Funds secure community-guarded buffer zones and native reforestation.',
-    threats: ['Agricultural expansion', 'Climate change', 'Poaching'],
-    areaHectares: 800,
-    endangeredSpecies: ['Mountain gorilla', 'Cross River gorilla'],
-    goalUsd: 180000,
-    raisedUsd: 61200,
-    matchMultiplier: 3,
-    matchCapUsd: 90000,
-    sponsors: [
-      { name: 'Verdant Tech', matchMultiplier: 3 },
-      { name: 'Northwind Capital', matchMultiplier: 3 },
+    slug: 'cloud-forest-rescue-q4',
+    title: 'Cloud Forest Rescue: Saving the Misty Canopy',
+    biome: 'Tropical Montane Cloud Forest',
+    ecosystem: 'Neotropical Cloud Forest',
+    quarter: 'Q4 2025',
+    location: 'Monteverde, Costa Rica',
+    deadline: '2025-12-31T23:59:59Z',
+    treesTarget: 120000,
+    treesRemaining: 120000,
+    raised: 0,
+    isEndangeredBiome: true,
+    educationContent: [
+      {
+        title: 'The Vanishing Mist',
+        body: 'Cloud forests depend on persistent fog and mist to sustain their extraordinary biodiversity. Rising temperatures are pushing cloud layers to higher altitudes, leaving these fragile ecosystems literally high and dry.',
+      },
+      {
+        title: 'Biodiversity Hotspots',
+        body: 'Though they cover less than one percent of global forest area, cloud forests harbor a disproportionate share of the world\u2019s species, including countless endemic amphibians, orchids, and the resplendent quetzal.',
+      },
+      {
+        title: 'Restoring the Canopy',
+        body: 'This campaign focuses on reconnecting fragmented cloud forest patches through native tree corridors, allowing species to migrate and genetic diversity to flow between isolated populations.',
+      },
     ],
-    endsAt: '2027-05-15T00:00:00Z',
+    corporateMatches: [
+      {
+        corporateName: 'Evergreen Capital Partners',
+        matchTarget: 40000,
+        matchRemaining: 40000,
+        multiplier: 2,
+        currency: 'USD',
+      },
+    ],
+    charityCode: 'CLOUD-02',
+    charityName: 'Mount Cameroon Forest Alliance',
+    charityLogoUrl: '/charities/mount-cameroon-forest-alliance.svg',
+    coBrandedTitle: 'Protect the Cloud Forest with Mount Cameroon Forest Alliance',
   },
 ];
 
 export function getCampaign(slug: string): Campaign | undefined {
-  return CAMPAIGNS.find((c) => c.slug === slug);
-}
-
-/** Matched funding contributed by corporate sponsors for the current donations. */
-export function getMatchedAmount(campaign: Campaign): number {
-  const raw = campaign.raisedUsd * (campaign.matchMultiplier - 1);
-  return Math.min(raw, campaign.matchCapUsd);
-}
-
-export function getTotalFunding(campaign: Campaign): number {
-  return campaign.raisedUsd + getMatchedAmount(campaign);
+  return CAMPAIGNS.find((campaign) => campaign.slug === slug);
 }
 
 export function getProgressPercent(campaign: Campaign): number {
-  return Math.min(100, Math.round((getTotalFunding(campaign) / campaign.goalUsd) * 100));
+  if (campaign.treesTarget <= 0) {
+    return 0;
+  }
+  const planted = campaign.treesTarget - campaign.treesRemaining;
+  const percent = (planted / campaign.treesTarget) * 100;
+  return Math.max(0, Math.min(100, Math.round(percent)));
 }
 
-export interface TimeRemaining {
-  days: number;
-  hours: number;
-  minutes: number;
-  seconds: number;
-  ended: boolean;
+export function getRemainingMatchBalance(campaign: Campaign): number {
+  return campaign.corporateMatches.reduce(
+    (total, pledge) => total + pledge.matchRemaining,
+    0,
+  );
 }
 
-export function getTimeRemaining(endsAt: string, now: number = Date.now()): TimeRemaining {
-  const diff = new Date(endsAt).getTime() - now;
-  if (diff <= 0) return { days: 0, hours: 0, minutes: 0, seconds: 0, ended: true };
-  const s = Math.floor(diff / 1000);
-  return {
-    days: Math.floor(s / 86400),
-    hours: Math.floor((s % 86400) / 3600),
-    minutes: Math.floor((s % 3600) / 60),
-    seconds: s % 60,
-    ended: false,
-  };
+export function getTreesRemaining(campaign: Campaign): number {
+  return campaign.treesRemaining;
 }

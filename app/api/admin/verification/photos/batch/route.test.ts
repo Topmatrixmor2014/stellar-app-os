@@ -57,9 +57,7 @@ function makeRequest(body: unknown): Request {
 }
 
 function callsFor(pattern: RegExp): unknown[][] {
-  return queryMock.mock.calls.filter((call) =>
-    pattern.test(String(call[0]).replace(/\s+/g, ' '))
-  );
+  return queryMock.mock.calls.filter((call) => pattern.test(String(call[0]).replace(/\s+/g, ' ')));
 }
 
 describe('admin batch verification photos route', () => {
@@ -115,9 +113,7 @@ describe('admin batch verification photos route', () => {
   });
 
   it('approves a single planted tree, verifies it and emits a lifecycle event', async () => {
-    fixtures.photos = [
-      { id: 1, tree_id: 10, tree_ref: 'TREE-1', status: 'planted' },
-    ];
+    fixtures.photos = [{ id: 1, tree_id: 10, tree_ref: 'TREE-1', status: 'planted' }];
     fixtures.treeIds = [{ tree_id: 10 }];
     fixtures.updatedTrees = [{ id: 10, tree_ref: 'TREE-1' }];
 
@@ -149,9 +145,7 @@ describe('admin batch verification photos route', () => {
   });
 
   it('records a status_mismatch conflict and skips processing when a tree is already verified', async () => {
-    fixtures.photos = [
-      { id: 2, tree_id: 20, tree_ref: 'TREE-2', status: 'verified' },
-    ];
+    fixtures.photos = [{ id: 2, tree_id: 20, tree_ref: 'TREE-2', status: 'verified' }];
 
     const response = await POST(makeRequest({ photoIds: [2], action: 'approve' }));
 
@@ -246,13 +240,9 @@ describe('admin batch verification photos route', () => {
   });
 
   it('reject writes rejection metadata with the provided reason and emits no event', async () => {
-    fixtures.photos = [
-      { id: 1, tree_id: 10, tree_ref: 'TREE-1', status: 'planted' },
-    ];
+    fixtures.photos = [{ id: 1, tree_id: 10, tree_ref: 'TREE-1', status: 'planted' }];
 
-    const response = await POST(
-      makeRequest({ photoIds: [1], action: 'reject', reason: 'blurry' })
-    );
+    const response = await POST(makeRequest({ photoIds: [1], action: 'reject', reason: 'blurry' }));
 
     const data = await response.json();
     expect(data.action).toBe('reject');
@@ -270,10 +260,40 @@ describe('admin batch verification photos route', () => {
     expect(callsFor(/^COMMIT$/i)).toHaveLength(1);
   });
 
-  it('returns 500 and rolls back when the tree update throws', async () => {
+  it('rejects every selected photo when multiple submissions belong to the same tree', async () => {
     fixtures.photos = [
-      { id: 1, tree_id: 10, tree_ref: 'TREE-1', status: 'planted' },
+      { id: 11, tree_id: 30, tree_ref: 'TREE-3', status: 'planted' },
+      { id: 10, tree_id: 30, tree_ref: 'TREE-3', status: 'planted' },
     ];
+
+    const response = await POST(
+      makeRequest({
+        photoIds: [10, 11],
+        action: 'reject',
+        reason: 'duplicate planting evidence',
+        resolveConflicts: 'manual',
+      })
+    );
+
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data).toMatchObject({ success: true, processed: 2, action: 'reject' });
+    expect(data.conflicts).toEqual([]);
+
+    const rejectCalls = callsFor(/UPDATE progress_updates/i);
+    expect(rejectCalls).toHaveLength(1);
+    const params = rejectCalls[0][1] as [string, number[]];
+    expect(params[1]).toEqual([11, 10]);
+    expect(JSON.parse(params[0])).toMatchObject({
+      rejection_reason: 'duplicate planting evidence',
+      rejected_by: 'admin',
+    });
+    expect(callsFor(/^COMMIT$/i)).toHaveLength(1);
+    expect(emitTreeLifecycleEvent).not.toHaveBeenCalled();
+  });
+
+  it('returns 500 and rolls back when the tree update throws', async () => {
+    fixtures.photos = [{ id: 1, tree_id: 10, tree_ref: 'TREE-1', status: 'planted' }];
     fixtures.treeIds = [{ tree_id: 10 }];
     queryMock.mockImplementation((sql: string) => {
       if (/UPDATE trees/i.test(String(sql).replace(/\s+/g, ' '))) {

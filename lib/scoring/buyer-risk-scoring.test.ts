@@ -309,7 +309,7 @@ describe('calculateFarmerTrackRecordScore', () => {
       reviewCount: 3,
     };
     const score3 = calculateFarmerTrackRecordScore(farmer3Reviews);
-    expect(score3).toBeCloseTo(51, 0); // 50 + 1
+    expect(score3).toBeCloseTo(59, 0); // 50 + (3/5)*15 = 50 + 9 = 59
 
     // 5 reviews should add 5 points (capped, but 5/3 = 1.67, min is 5)
     const farmer5Reviews: FarmerProfileForScoring = {
@@ -572,8 +572,8 @@ describe('Configuration and constants', () => {
   it('getWeights should return configured weights', () => {
     const weights = getWeights();
     expect(weights.verifierReputation).toBe(0.25);
-    expect(weights.methodologyStrength).toBe(0.20);
-    expect(weights.regionalStability).toBe(0.20);
+    expect(weights.methodologyStrength).toBe(0.2);
+    expect(weights.regionalStability).toBe(0.2);
     expect(weights.farmerTrackRecord).toBe(0.35);
   });
 

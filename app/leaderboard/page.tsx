@@ -8,7 +8,6 @@ import {
   type LeaderboardPlanter,
   type LeaderboardPeriod,
   type LeaderboardCategory,
-  type BonusReward,
 } from '@/lib/types/leaderboard';
 import {
   fetchLeaderboard as fetchSponsorLeaderboard,
@@ -16,32 +15,20 @@ import {
 } from '@/lib/api/mock/leaderboard';
 import { Button } from '@/components/atoms/Button';
 import { Text } from '@/components/atoms/Text';
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from '@/components/molecules/Card';
+import { Card, CardContent } from '@/components/molecules/Card';
 import {
   Table,
   TableBody,
   TableHeader,
   TableHead,
   TableRow,
-  TableBody,
   TableCell,
 } from '@/components/ui/table';
 import {
   TreePine,
-  TrendingUp,
   Trophy,
-  Medal,
   Loader2,
-  ArrowUp,
-  ArrowDown,
   Minus,
-  Crown,
   Sparkles,
   Gift,
   Leaf,
@@ -162,6 +149,12 @@ function LeaderboardContent() {
                 ? 'Honoring the sponsors who make our planet greener, one tree at a time.'
                 : 'Celebrating the planters who bring our forests to life, one tree at a time.'}
             </Text>
+            <Link
+              href="/leaderboard/tree-sponsors"
+              className="block text-sm font-medium text-stellar-blue underline"
+            >
+              Tree sponsorship rankings
+            </Link>
             <Link
               href="/leaderboard/sponsors"
               className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-stellar-green hover:underline"
@@ -650,7 +643,9 @@ function LeaderboardContent() {
                   </div>
 
                   <Button asChild stellar="primary" size="sm">
-                    <Link href={category === 'sponsors' ? '/credits/purchase' : '/planters/register'}>
+                    <Link
+                      href={category === 'sponsors' ? '/credits/purchase' : '/planters/register'}
+                    >
                       {category === 'sponsors' ? 'Increase Impact' : 'Register as Planter'}
                     </Link>
                   </Button>

@@ -1,32 +1,32 @@
 -- Migration: 003_create_planting_waitlist.sql
--- Queues planting jobs when no planter is available in the requested region.
+-- Stores sponsor planting waitlist entries and zone-based sponsorship metadata.
 
 CREATE TABLE IF NOT EXISTS planting_waitlist (
-  id              UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-
-  -- Who sponsored the tree
-  sponsor_email   TEXT        NOT NULL,
-  sponsor_name    TEXT        NOT NULL,
-
-  -- What they want planted
-  tree_id         TEXT        NOT NULL,
-  species         TEXT        NOT NULL,
-  region          TEXT        NOT NULL,
-
-  -- Queue tracking
-  status          TEXT        NOT NULL DEFAULT 'waiting'
+  id                   BIGSERIAL    PRIMARY KEY,
+  sponsor_email        TEXT         NOT NULL,
+  sponsor_name         TEXT         NOT NULL,
+  tree_id              TEXT,
+  species              TEXT,
+  region               TEXT,
+  status               TEXT         NOT NULL DEFAULT 'waiting'
     CHECK (status IN ('waiting', 'assigned', 'cancelled')),
-
-  -- Estimated wait time in days (updated periodically by a background job)
-  estimated_wait_days  INTEGER,
-
-  -- When a planter becomes available and takes the job
+  estimated_wait_days  INT,
   assigned_planter_id  TEXT,
   assigned_at          TIMESTAMPTZ,
-
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  sponsor_id           UUID,
+  planting_location_id INT,
+  position             INT,
+  created_at           TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  updated_at           TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_waitlist_region  ON planting_waitlist (region, status);
-CREATE INDEX IF NOT EXISTS idx_waitlist_tree_id ON planting_waitlist (tree_id);
+-- Prevent a sponsor from holding multiple active waitlist entries for the
+-- same planting zone. Only 'waiting' rows are constrained so historical
+-- (assigned/cancelled) entries are preserved.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_waitlist_sponsor_location_waiting
+  ON planting_waitlist (sponsor_id, planting_location_id)
+  WHERE status = 'waiting';
+
+-- Support computing waitlist position per zone.
+CREATE INDEX IF NOT EXISTS idx_waitlist_location_status
+  ON planting_waitlist (planting_location_id, status, created_at);

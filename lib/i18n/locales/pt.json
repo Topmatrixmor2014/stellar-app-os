@@ -7,7 +7,9 @@
     "projects": "Projetos",
     "marketplace": "Mercado",
     "transactions": "Transações",
-    "cooperatives": "Cooperativas"
+    "corporateBuyers": "Compradores Corporativos"
+    "cooperatives": "Cooperativas",
+    "offramp": "Saque"
   },
   "header": {
     "connectWallet": "Conectar Carteira",
@@ -92,7 +94,13 @@
     "en": "Inglês",
     "es": "Espanhol",
     "fr": "Francês",
+    "de": "Alemão",
     "pt": "Português",
+    "ja": "Japonês",
+    "zh": "Mandarim",
+    "hi": "Hindi",
+    "ar": "Árabe",
+    "sw": "Suaíli",
     "ha": "Hausa"
   }
 }
